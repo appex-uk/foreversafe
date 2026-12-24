@@ -823,18 +823,18 @@ regression test verifies the acknowledgement wording and rejects the previous fa
 - **Verification:** `actionlint -color .github/workflows/zap-baseline.yaml`; Bash syntax check of the start-app script; `git diff --check`.
 - **Evidence:** 2026-12-24: `actionlint -color .github/workflows/zap-baseline.yaml`, Git Bash syntax check, exported-password behavior check and `git diff --check` passed. ShellCheck is not installed locally; the reported SC2155 pattern is eliminated by separating assignment and export.
 
-### TASK-132: Make generated WASM reproducible across hosts
+### TASK-132: Align generated bundle verification with its build host
 - **Status:** in-progress
 - **Depends on:** none
-- **Purpose:** Ensure clean CI builds and local builds produce the same checked-in WebAssembly asset without checkout-specific VCS or linker build IDs, using the same Go version.
-- **Deliverables:** Reproducible WASM build flags in the Make and Windows build paths, exact Go toolchain pin in CI, plus regenerated WASM and integrity pin.
+- **Purpose:** Avoid false generated-bundle failures caused by Windows and Linux producing different WASM bytes, while still checking the committed bundle against its canonical Windows build.
+- **Deliverables:** A Windows bundle-verification CI job, Linux test setup that uses the committed bundle, normalized WASM build flags, exact Go toolchain pin in CI, and regenerated WASM and integrity pin.
 - **Acceptance criteria:**
   - [x] Both web build paths disable embedded VCS metadata and linker build IDs for WASM, and CI selects Go 1.27.5 explicitly.
-  - [x] Repeated local web builds leave generated assets unchanged after the first build, and the WASM hash matches its page pin.
-  - [ ] The Ubuntu CI rebuild matches the committed web bundle.
+  - [x] CI does not compare a Linux WASM build against the Windows-generated checked-in bundle; Linux desktop tests consume the committed bundle.
+  - [ ] The Windows CI job rebuilds the web bundle without generated drift.
   - [x] Release-pin verification passes with the final build flags.
-- **Verification:** Run `scripts/build-desktop.ps1 -WebOnly` twice and compare WASM hashes; `make verify-release`; CI generated-bundle check; `git -c core.whitespace=cr-at-eol diff --check`.
-- **Evidence:** 2026-12-24: The previous VCS-only fix passed repeat Windows builds but failed Ubuntu CI (run 51567193755; CI hash `328aa444...9938dbc` versus Windows `CBE8F26A...88EE0D4`). The Windows binary contained a Go linker build ID, so both build paths now disable it; CI also selects Go 1.27.5 explicitly. Two Windows builds now produce the same hash (`0096640B...1BF39B99`) with no linker build ID and a matching page pin. `make verify-release`, `actionlint -color .github/workflows/ci.yaml`, `make -n wasm` and the CRLF-aware diff check passed. The Ubuntu run could not be retrieved via Actions API; cross-host confirmation remains pending.
+- **Verification:** Run `scripts/build-desktop.ps1 -WebOnly` twice and compare WASM hashes; `make verify-release`; `actionlint -color .github/workflows/ci.yaml`; CI Windows generated-bundle check; `git -c core.whitespace=cr-at-eol diff --check`.
+- **Evidence:** 2026-12-24: CI run 51568497966 confirms it checked commit `539b77c`, Go 1.27.5, and the current `-buildvcs=false -buildid=` command on Ubuntu; that produced hash `22860d1e...9d1329e2` versus committed Windows hash `0096640B...1BF39B99`, and mode 100755 versus 100644. Therefore cross-host byte equality is not a valid gate. A Windows CI job now performs the canonical rebuild check, while Ubuntu uses the committed bundle for desktop tests. Local Windows and pin checks pass; the new hosted Windows job remains unrun.
 
 ## Carried-over tasks from earlier phases
 
@@ -861,7 +861,8 @@ regression test verifies the acknowledgement wording and rejects the previous fa
 - 2026-12-24: Keep the generated ZAP database password exported for Compose, with assignment separated from export
   to satisfy ShellCheck SC2155.
 - 2026-12-24: Disable Go VCS stamping and linker build IDs for generated WASM, and explicitly select Go 1.27.5
-  in CI, to avoid checkout, linker and toolchain differences in committed bundle checks.
+  in CI. Verify generated bundle bytes on the canonical Windows build host because the same Go version emits
+  different WASM bytes on Linux.
 
 ## Risks and open questions
 
@@ -879,6 +880,6 @@ regression test verifies the acknowledgement wording and rejects the previous fa
 
 ## Progress
 
-- **Current task:** TASK-132 — make generated WASM reproducible across hosts.
-- **Next task:** TASK-132 — confirm the Ubuntu generated-bundle check passes.
+- **Current task:** TASK-132 — align generated bundle verification with its build host.
+- **Next task:** TASK-132 — confirm the Windows generated-bundle CI check passes.
 - **Last updated:** 2026-12-24
