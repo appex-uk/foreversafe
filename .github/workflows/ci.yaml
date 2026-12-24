@@ -27,12 +27,14 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.5"
+          go-version: "1.27.0"
           cache-dependency-path: go.sum
 
       - name: Verify generated web bundle is current
         shell: pwsh
         run: |
+          $env:GOTOOLCHAIN = "auto"
+          go version
           .\scripts\build-desktop.ps1 -WebOnly
           git diff --exit-code -- web wds.manifest
 
@@ -74,7 +76,10 @@ jobs:
           node-version: 22
 
       - name: Require the browser used by integration tests
-        run: google-chrome --version
+        run: |
+          browser="$(command -v google-chrome)"
+          "$browser" --version
+          echo "FOREVERSAFE_BROWSER=$browser" >> "$GITHUB_ENV"
 
       - name: Prepare committed web bundle for desktop tests
         run: |

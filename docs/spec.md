@@ -829,12 +829,13 @@ regression test verifies the acknowledgement wording and rejects the previous fa
 - **Purpose:** Avoid false generated-bundle failures caused by Windows and Linux producing different WASM bytes, while still checking the committed bundle against its canonical Windows build.
 - **Deliverables:** A Windows bundle-verification CI job, Linux test setup that uses the committed bundle, normalized WASM build flags, exact Go toolchain pin in CI, and regenerated WASM and integrity pin.
 - **Acceptance criteria:**
-  - [x] Both web build paths disable embedded VCS metadata and linker build IDs for WASM, and CI selects Go 1.27.5 explicitly.
+  - [x] Both web build paths disable embedded VCS metadata and linker build IDs for WASM; Windows auto-selects the `go.mod` toolchain and Ubuntu uses Go 1.27.5 explicitly.
   - [x] CI does not compare a Linux WASM build against the Windows-generated checked-in bundle; Linux desktop tests consume the committed bundle.
-  - [ ] The Windows CI job rebuilds the web bundle without generated drift.
+  - [ ] The Windows CI job rebuilds the web bundle without generated drift using the same auto-selected toolchain and byte-preserving checkout.
+  - [ ] CI browser tests launch the Google Chrome executable verified by the workflow.
   - [x] Release-pin verification passes with the final build flags.
-- **Verification:** Run `scripts/build-desktop.ps1 -WebOnly` twice and compare WASM hashes; `make verify-release`; `actionlint -color .github/workflows/ci.yaml`; CI Windows generated-bundle check; `git -c core.whitespace=cr-at-eol diff --check`.
-- **Evidence:** 2026-12-24: CI run 51568497966 confirms it checked commit `539b77c`, Go 1.27.5, and the current `-buildvcs=false -buildid=` command on Ubuntu; that produced hash `22860d1e...9d1329e2` versus committed Windows hash `0096640B...1BF39B99`, and mode 100755 versus 100644. Therefore cross-host byte equality is not a valid gate. A Windows CI job now performs the canonical rebuild check, while Ubuntu uses the committed bundle for desktop tests. Local Windows and pin checks pass; the new hosted Windows job remains unrun.
+- **Verification:** Run `scripts/build-desktop.ps1 -WebOnly` twice; confirm the WDS manifest under CRLF-configured Git; `make verify-release`; `actionlint -color .github/workflows/ci.yaml`; CI Windows generated-bundle and Ubuntu browser checks; `git -c core.whitespace=cr-at-eol diff --check`.
+- **Evidence:** 2026-12-24: CI run 51568497966 confirmed Windows/Ubuntu WASM output differs. Run 51570445372 showed the Windows job used setup-go's installed toolchain while the checked-in asset was built with Go's auto-selected module toolchain; it also converted WDS files to CRLF, failing `TestWDSManifest`. Ubuntu browser tests used automatic discovery (which checks Edge before Chrome) and exited during startup. The job now bootstraps Go 1.27.0 then explicitly selects the `go.mod` Go 1.27.5 toolchain, preserves `.go` and `web/` bytes through `.gitattributes`, and exports the validated Chrome path for tests. A simulated Windows checkout with `core.autocrlf=true` passes `TestWDSManifest` and produces the committed WASM hash `0096640B...1BF39B99`. Local bundle, pin and workflow checks pass; hosted checks remain to be rerun.
 
 ## Carried-over tasks from earlier phases
 
@@ -862,7 +863,8 @@ regression test verifies the acknowledgement wording and rejects the previous fa
   to satisfy ShellCheck SC2155.
 - 2026-12-24: Disable Go VCS stamping and linker build IDs for generated WASM, and explicitly select Go 1.27.5
   in CI. Verify generated bundle bytes on the canonical Windows build host because the same Go version emits
-  different WASM bytes on Linux.
+  different WASM bytes on Linux. Preserve WDS bytes and source line endings across Windows checkouts; set the
+  browser executable explicitly in CI rather than relying on discovery order.
 
 ## Risks and open questions
 
@@ -881,5 +883,5 @@ regression test verifies the acknowledgement wording and rejects the previous fa
 ## Progress
 
 - **Current task:** TASK-132 — align generated bundle verification with its build host.
-- **Next task:** TASK-132 — confirm the Windows generated-bundle CI check passes.
+- **Next task:** TASK-132 — confirm Windows bundle and Ubuntu browser CI checks pass.
 - **Last updated:** 2026-12-24

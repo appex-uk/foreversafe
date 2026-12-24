@@ -270,8 +270,10 @@ Pull requests to `main` and pushes to `main` run the workflows under `.github/wo
 
 - **CI** rebuilds the checked-in web bundle on Windows and checks for generated drift, then runs the race-enabled Go
   suite with coverage, `make lint`, `make verify-release`, `make website-check` and `make build` on Ubuntu. Go emits
-  different WASM bytes on Windows and Linux even with the same pinned toolchain, so Ubuntu tests use the committed
-  bundle instead of comparing a cross-host rebuild. Coverage is reported as an artifact and summary; there is no
+  different WASM bytes across build environments, so the Windows bundle job uses the `go.mod`-selected toolchain
+  and preserves repository line endings; Ubuntu tests use the committed bundle instead of comparing a cross-host
+  rebuild. Browser tests explicitly use the validated Google Chrome executable. Coverage is reported as an artifact
+  and summary; there is no
   arbitrary global minimum. CI uses the Go toolchain pinned in `go.mod` and starts a disposable PostgreSQL service
   for the database integration tests. Dependabot proposes Go patch updates weekly.
 - **Security checks** run `govulncheck` against Go code/dependencies, Gitleaks against the checked-out source, and
