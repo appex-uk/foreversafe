@@ -264,6 +264,27 @@ Use the smallest reliable check:
 `make test` runs the race-enabled repository suite and can take substantially longer. Reserve it for integration
 milestones or user-requested full verification, not every small package change.
 
+## Automated checks
+
+Pull requests to `main` and pushes to `main` run the workflows under `.github/workflows/`:
+
+- **CI** rebuilds the web bundle and checks for generated drift, runs the race-enabled Go suite with coverage,
+  `make lint`, `make verify-release`, `make website-check` and `make build`. Coverage is reported as an artifact and
+  summary; there is no arbitrary global minimum. CI uses the Go toolchain pinned in `go.mod` and starts a disposable
+  PostgreSQL service for the database integration tests. Dependabot proposes Go patch updates weekly.
+- **Security checks** run `govulncheck` against Go code/dependencies, Gitleaks against the checked-out source, and
+  `actionlint` against workflow definitions. The security workflow also runs weekly.
+- **OWASP ZAP baseline** starts the evaluation Compose service and scans it on pull requests, pushes to `main`, and
+  weekly. ZAP is a passive baseline check of the reachable service, not a penetration test or a substitute for
+  authenticated/API-specific tests.
+
+Dependabot opens weekly update pull requests for Go modules, GitHub Actions and container images. Workflow actions are
+pinned to full commit SHAs; review Dependabot updates as code changes rather than automatically accepting them.
+
+Before relying on these as merge gates, configure repository rulesets/branch protection to require the CI, security,
+workflow-lint and ZAP checks on `main`. Protect `v*` tags so only authorized maintainers can trigger release builds.
+Those repository-level permissions cannot be enforced by checked-in workflow files alone.
+
 ## HTTP and API changes
 
 Edit the relevant contract under `api/*/openapi.yaml`, not generated `api.gen.go`. Run the repository generation

@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Tests, coverage, lint, and builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: vanilla
+          POSTGRES_PASSWORD: foreversafe-ci-password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vanilla -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      FOREVERSAFE_TEST_POSTGRES_DSN: host=127.0.0.1 port=5432 user=vanilla password=foreversafe-ci-password dbname=postgres sslmode=disable
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Require the browser used by integration tests
+        run: google-chrome --version
+
+      - name: Verify generated web bundle is current
+        run: |
+          make web
+          mkdir -p desktop/frontend/dist
+          cp -R web/. desktop/frontend/dist/
+          git diff --exit-code -- web wds.manifest
+
+      - name: Run race-enabled tests and collect coverage
+        run: go test -race -count=1 -p 4 -coverprofile="${RUNNER_TEMP}/coverage.out" -covermode=atomic ./...
+
+      - name: Publish coverage summary
+        run: |
+          go tool cover -func="${RUNNER_TEMP}/coverage.out" | tee "${RUNNER_TEMP}/coverage.txt"
+          {
+            echo '## Go test coverage'
+            echo 'Coverage is reported for review; no arbitrary repository-wide threshold is enforced.'
+            echo '```text'
+            tail -n 1 "${RUNNER_TEMP}/coverage.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run lint checks
+        run: make lint
+
+      - name: Verify browser release pins
+        run: make verify-release
+
+      - name: Build and verify the product website
+        run: make website-check
+
+      - name: Build Go binaries
+        run: make build
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-coverage
+          path: |
+            ${{ runner.temp }}/coverage.out
+            ${{ runner.temp }}/coverage.txt
+          if-no-files-found: ignore
+          retention-days: 14

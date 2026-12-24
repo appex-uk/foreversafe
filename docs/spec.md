@@ -772,6 +772,46 @@ regression test verifies the acknowledgement wording and rejects the previous fa
   unchanged. Active build and maintained-doc references use the canonical path; old-path mentions remain only in the
   archived Phase 1 evidence and existing UAT candidate provenance.
 
+### TASK-130: Add free CI and UAT release workflows
+- **Status:** complete
+- **Depends on:** TASK-129
+- **Purpose:** Make pull-request quality and security checks repeatable, and prepare traceable SemVer UAT candidates
+  without claiming production signing or publication authority.
+- **Deliverables:** Required CI and security workflows, scheduled/push/PR ZAP scanning, Dependabot configuration,
+  and a SemVer-tagged draft prerelease workflow; directly related contributor/release documentation.
+- **Acceptance criteria:**
+  - [x] Pull requests and pushes to `main` run race-enabled Go tests with a coverage report, lint, reproducible web
+    and release-pin checks, website checks, and builds.
+  - [x] Free checks include Go vulnerability scanning, secret scanning, dependency update PRs and workflow linting;
+    no arbitrary coverage threshold or paid service is required.
+  - [x] ZAP runs against the Compose service on pull requests, pushes to `main`, and a schedule, with read-only
+    workflow permissions and an uploaded report.
+  - [x] Strict SemVer `v` tags build and verify a UAT candidate, create an SBOM/checksum set and provenance where
+    supported, and create only a draft prerelease; signing/public production claims remain gated.
+  - [x] Third-party workflow actions are pinned to immutable commit SHAs, and documentation names checks and
+    repository settings that cannot be enforced by workflow files.
+  - [x] Findings from the vulnerability scan are remediated: Go is pinned to 1.27.5, pgx is upgraded to 5.9.2,
+    and the committed browser Wasm and integrity pins are regenerated from that toolchain.
+- **Verification:** `actionlint`; `govulncheck ./...`; Gitleaks; `make verify-release`; focused race/coverage and
+  package tests; `go build ./...`; `go mod tidy -diff`; `go mod verify`; SemVer acceptance/rejection examples;
+  `git diff --check`.
+- **Evidence:** 2026-12-24. `actionlint` passed all workflow YAML; Go module tidy/checksum validation passed;
+  `govulncheck ./...` reported no vulnerabilities with the pinned Go 1.27.5 toolchain. The initial scan found
+  standard-library advisories fixed in Go 1.27.5 and reachable `pgx` SQL injection fixed in v5.9.2; `go.mod` and
+  checksums were updated, and the browser Wasm, integrity pins and embedded desktop Wasm were regenerated/synchronized.
+  `make verify-release`, `go build ./...`, the desktop bundle test, race-enabled core package tests with coverage
+  (76.6% combined for pin/crypto/vault), and hosted tests excluding PostgreSQL-dependent cases passed. Gitleaks
+  passed after exact fingerprints were added for three synthetic test-data findings; changes to those findings
+  surface again. `go mod tidy -diff`, `go mod verify`, SemVer positive/negative cases and `git diff --check` passed.
+  The full hosted suite could not run locally because Docker Desktop is unavailable; its three database tests failed
+  to connect. `make lint` ran `go vet ./...` successfully but the repository's POSIX `GOOS=js GOARCH=wasm` shell
+  assignment is not valid in this Windows Make environment. CI/release jobs provision PostgreSQL and use Ubuntu,
+  Node 22 and Chrome; their first GitHub-hosted run remains pending.
+- **Notes:** Production signing identities, license/distribution authority and platform launch gates remain external.
+  Branch protection, tag protection and required status checks must be enabled in repository settings. Release
+  provenance is attested in a separate permission-scoped job for public repositories; private repositories still
+  receive a draft UAT candidate but may not have free artifact attestations available.
+
 ## Carried-over tasks from earlier phases
 
 ### TASK-014: Windows file locking
@@ -792,6 +832,8 @@ regression test verifies the acknowledgement wording and rejects the previous fa
   remains live here. The original Phase 3 archive header was updated to reflect rollover.
 - 2026-12-24: Make `web/wds` the canonical source for both app and website. Keep the SHA-256 manifest as a review gate,
   but remove the duplicate copy and external checkout/update mechanism.
+- 2026-12-24: Add free CI/security workflows and SemVer draft UAT releases. Pin Go 1.27.5 and upgrade pgx to 5.9.2
+  after vulnerability scanning found reachable advisories; keep provenance separate from source-executing build steps.
 
 ## Risks and open questions
 
@@ -809,6 +851,6 @@ regression test verifies the acknowledgement wording and rejects the previous fa
 
 ## Progress
 
-- **Current task:** TASK-129 complete.
+- **Current task:** TASK-130 complete.
 - **Next task:** TASK-127 — detail private-compartment activity.
 - **Last updated:** 2026-12-24

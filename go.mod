@@ -2,11 +2,13 @@ module github.com/appexuk/foreversafe
 
 go 1.27
 
+toolchain go1.27.5
+
 require (
 	github.com/auth0/go-jwt-middleware/v2 v2.3.2
 	github.com/getkin/kin-openapi v0.153.0
 	github.com/google/uuid v1.6.0
-	github.com/jackc/pgx/v5 v5.7.6
+	github.com/jackc/pgx/v5 v5.9.2
 	github.com/oapi-codegen/runtime v1.10.0
 	github.com/sqlc-dev/pqtype v0.3.0
 	github.com/wailsapp/wails/v2 v2.17.2

@@ -35,5 +35,18 @@ Windows artifacts are cross-build checks only. A Windows runtime and TASK-014 st
 Windows support may be claimed. macOS artifacts are ad-hoc-signed local builds until a protected production signing
 identity and notarization workflow exist. Container availability is recorded explicitly rather than inferred.
 
+## SemVer-tagged UAT candidates
+
+Pushing a tag in `vMAJOR.MINOR.PATCH` form (optionally with valid SemVer prerelease or build metadata) starts
+`.github/workflows/release.yaml`. The workflow runs the repository test, lint, website and browser-pin gates, builds
+the candidate, adds an SPDX SBOM and checksums, and creates a GitHub **draft prerelease** labelled UAT. Numeric
+prerelease identifiers with leading zeroes are rejected. The draft is not published automatically.
+
+For public repositories, GitHub artifact provenance is also attached to the candidate assets. The provenance step is
+skipped for private repositories where the free GitHub attestation capability may not be available. Neither the
+attestation nor checksums sign the desktop application or authorize production publication. Signing, license,
+distribution, platform-runtime and independent-review gates remain unchanged; review [`release-security.md`](release-security.md)
+and the [maintainer runbook](release-runbook.md) before publishing.
+
 Maintainers preparing or reheating a release should follow the
 [Maintainer release runbook](release-runbook.md).

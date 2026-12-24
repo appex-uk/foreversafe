@@ -39,7 +39,7 @@ Before starting:
 
 - source tree reviewed and test scope identified;
 - Go toolchain is the version in `go.mod`;
-- WDS snapshot is the checked-in runtime snapshot;
+- `web/wds` is the canonical checked-in Web Design System source;
 - macOS signing/notarization credentials are not mixed into ordinary build jobs;
 - Windows runtime runner is available if Windows support is being claimed;
 - container runtime is available if container artifacts are required;
@@ -48,6 +48,11 @@ Before starting:
 - license/distribution authority is resolved.
 
 No license file or public publication authority is confirmed in the workspace.
+
+The GitHub workflow builds a **draft UAT prerelease** for a valid SemVer `v` tag. Protect `v*` tags and require the
+CI, security, workflow-lint and ZAP checks on `main` in repository rulesets/branch protection before treating these
+workflows as release gates. Those settings are outside the repository. Review the draft, its SBOM, checksums and
+provenance; do not publish it as production or infer platform support from cross-builds.
 
 ## 1. Select a release label
 

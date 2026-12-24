@@ -1,0 +1,4 @@
+# Exact fingerprints for synthetic test data; edits move the findings back into review.
+internal/hosted/security_test.go:generic-api-key:32
+internal/recordchain/item_test.go:generic-api-key:740
+test/browser/e2e.mjs:generic-api-key:21
