@@ -11,7 +11,7 @@ require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/oapi-codegen/runtime v1.10.0
 	github.com/sqlc-dev/pqtype v0.3.0
-	github.com/wailsapp/wails/v2 v2.17.2
+	github.com/wailsapp/wails/v2 v2.17.4
 	github.com/yuin/goldmark v1.8.8
 	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0
