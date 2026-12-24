@@ -823,17 +823,18 @@ regression test verifies the acknowledgement wording and rejects the previous fa
 - **Verification:** `actionlint -color .github/workflows/zap-baseline.yaml`; Bash syntax check of the start-app script; `git diff --check`.
 - **Evidence:** 2026-12-24: `actionlint -color .github/workflows/zap-baseline.yaml`, Git Bash syntax check, exported-password behavior check and `git diff --check` passed. ShellCheck is not installed locally; the reported SC2155 pattern is eliminated by separating assignment and export.
 
-### TASK-132: Make generated WASM independent of Git metadata
-- **Status:** complete
+### TASK-132: Make generated WASM reproducible across hosts
+- **Status:** in-progress
 - **Depends on:** none
-- **Purpose:** Ensure clean CI builds and local builds produce the same checked-in WebAssembly asset instead of embedding checkout-specific VCS metadata.
-- **Deliverables:** VCS-metadata-free WASM build flags in the Make and Windows build paths, plus regenerated WASM and integrity pin.
+- **Purpose:** Ensure clean CI builds and local builds produce the same checked-in WebAssembly asset without checkout-specific VCS or linker build IDs, using the same Go version.
+- **Deliverables:** Reproducible WASM build flags in the Make and Windows build paths, exact Go toolchain pin in CI, plus regenerated WASM and integrity pin.
 - **Acceptance criteria:**
-  - [x] The Make and Windows web build paths explicitly disable embedded VCS metadata for WASM.
+  - [x] Both web build paths disable embedded VCS metadata and linker build IDs for WASM, and CI selects Go 1.27.5 explicitly.
   - [x] Repeated local web builds leave generated assets unchanged after the first build, and the WASM hash matches its page pin.
-  - [x] Release-pin verification passes.
-- **Verification:** Run `scripts/build-desktop.ps1 -WebOnly` twice and compare WASM hashes; `make verify-release`; `git -c core.whitespace=cr-at-eol diff --check`.
-- **Evidence:** 2026-12-24: On Windows/amd64 with Go 1.27.5, two web builds produced identical WASM bytes (`CBE8F26A...88EE0D4`) and matching pins. `make verify-release` passed. Builds with default VCS stamping produced different bytes; CI's Ubuntu run was not available to execute locally.
+  - [ ] The Ubuntu CI rebuild matches the committed web bundle.
+  - [x] Release-pin verification passes with the final build flags.
+- **Verification:** Run `scripts/build-desktop.ps1 -WebOnly` twice and compare WASM hashes; `make verify-release`; CI generated-bundle check; `git -c core.whitespace=cr-at-eol diff --check`.
+- **Evidence:** 2026-12-24: The previous VCS-only fix passed repeat Windows builds but failed Ubuntu CI (run 51567193755; CI hash `328aa444...9938dbc` versus Windows `CBE8F26A...88EE0D4`). The Windows binary contained a Go linker build ID, so both build paths now disable it; CI also selects Go 1.27.5 explicitly. Two Windows builds now produce the same hash (`0096640B...1BF39B99`) with no linker build ID and a matching page pin. `make verify-release`, `actionlint -color .github/workflows/ci.yaml`, `make -n wasm` and the CRLF-aware diff check passed. The Ubuntu run could not be retrieved via Actions API; cross-host confirmation remains pending.
 
 ## Carried-over tasks from earlier phases
 
@@ -859,8 +860,8 @@ regression test verifies the acknowledgement wording and rejects the previous fa
   after vulnerability scanning found reachable advisories; keep provenance separate from source-executing build steps.
 - 2026-12-24: Keep the generated ZAP database password exported for Compose, with assignment separated from export
   to satisfy ShellCheck SC2155.
-- 2026-12-24: Disable Go VCS stamping for generated WASM so commit metadata does not make the checked-in bundle
-  perpetually stale in clean CI checkouts.
+- 2026-12-24: Disable Go VCS stamping and linker build IDs for generated WASM, and explicitly select Go 1.27.5
+  in CI, to avoid checkout, linker and toolchain differences in committed bundle checks.
 
 ## Risks and open questions
 
@@ -878,6 +879,6 @@ regression test verifies the acknowledgement wording and rejects the previous fa
 
 ## Progress
 
-- **Current task:** TASK-132 complete.
-- **Next task:** TASK-127 — detail private-compartment activity.
+- **Current task:** TASK-132 — make generated WASM reproducible across hosts.
+- **Next task:** TASK-132 — confirm the Ubuntu generated-bundle check passes.
 - **Last updated:** 2026-12-24
