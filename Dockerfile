@@ -7,7 +7,7 @@ RUN make web \
     && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /src/bin/foreversafe-hosted ./cmd/foreversafe-hosted \
     && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /src/bin/foreversafe-server ./cmd/foreversafe-server
 
-FROM alpine:3.21 AS hosted
+FROM alpine:3.25 AS hosted
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S foreversafe \
     && adduser -S -G foreversafe -h /var/lib/foreversafe foreversafe
@@ -18,7 +18,7 @@ EXPOSE 8080
 ENTRYPOINT ["foreversafe-hosted"]
 CMD ["-addr", "0.0.0.0:8080", "-auth-dir", "/var/lib/foreversafe/auth"]
 
-FROM alpine:3.21 AS static
+FROM alpine:3.25 AS static
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S foreversafe \
     && adduser -S -G foreversafe -h /var/lib/foreversafe foreversafe
