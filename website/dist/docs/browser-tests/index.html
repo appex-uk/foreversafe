@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Browser tests — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        
+        <h1 id="browser-tests">Browser tests</h1>
+<p>Web features are checked in a real headless browser. <code>test/browser/cdp.mjs</code> is a small, dependency-free driver for the
+Chrome DevTools Protocol (Node 22+ has a global <code>WebSocket</code>), and <code>internal/browsertest</code> runs a script against the real
+<code>foreversafe-server</code>, so the page is served exactly as in production, CSP included.</p>
+<pre><code class="language-go">raw := browsertest.Run(t, siteDir, &quot;scenario.mjs&quot;)   // node scenario.mjs BASE_URL WORKDIR
+</code></pre>
+<p>A script prints one <code>RESULT:&lt;json&gt;</code> line with what it observed (or <code>SKIP:&lt;reason&gt;</code>), and the Go test asserts on it.</p>
+<pre><code class="language-js">import { launch } from &quot;./cdp.mjs&quot;;
+const browser = await launch();            // null-safe: findBrowser() decides
+const page = await browser.newPage();
+await page.goto(baseURL + &quot;/&quot;);
+await page.type(&quot;#passphrase&quot;, &quot;...&quot;);     // selectors pierce open shadow roots
+await page.click(&quot;#create&quot;);
+await page.waitFor(() =&gt; document.querySelector(&quot;#status&quot;).textContent === &quot;done&quot;);
+const download = await browser.waitForDownload({ filename: &quot;vault.fsv&quot; });
+console.log(await page.violations(), page.requests, page.console, page.exceptions);
+</code></pre>
+<p>What is captured automatically, for the page and for Web Workers it starts:</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Property</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>page.violations()</code></td>
+<td>CSP violations (Audits domain plus in-page <code>securitypolicyviolation</code> events)</td>
+</tr>
+<tr>
+<td><code>page.requests</code></td>
+<td>every network request: target, method, URL, status, MIME type, request body</td>
+</tr>
+<tr>
+<td><code>page.console</code>, <code>page.exceptions</code>, <code>page.logs</code></td>
+<td>console output, uncaught exceptions, browser log entries</td>
+</tr>
+<tr>
+<td><code>page.dialogs</code></td>
+<td>JavaScript dialogs, which are accepted automatically</td>
+</tr>
+</tbody>
+</table>
+<p>A request the CSP blocks never reaches the network layer, so it appears in <code>violations()</code>, not in <code>requests</code>: a test
+that claims &quot;only static requests were made&quot; must assert on both.</p>
+<p><code>click</code> refuses to click when another element would receive the click (a toast, an overlay), and names it, so layout
+regressions fail tests as they would fail a person. <code>data:</code> URLs are not network requests and are not recorded.</p>
+<p>Helpers: <code>evaluate</code>, <code>waitFor</code>, <code>waitForSelector</code>, <code>click</code>, <code>type</code>, <code>press</code>, <code>setInputFiles</code>, <code>text</code>, <code>value</code>, <code>exists</code>,
+<code>screenshot</code>, <code>reload</code>, and <code>browser.waitForDownload</code>. The browser runs with a throwaway profile that is removed even
+when startup fails.</p>
+<h2 id="environment">Environment</h2>
+<ul>
+<li>The browser is found in the usual places for Edge, Chrome, Chromium and a Playwright headless shell.
+<code>FOREVERSAFE_BROWSER=/path/to/browser</code> picks one; <code>FOREVERSAFE_BROWSER=off</code> behaves as if none is installed.</li>
+<li>Tests skip, with the reason, when Node or a browser is missing.</li>
+<li>Run them with <code>go test ./test/...</code>, or with everything via <code>make test</code>.</li>
+</ul>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

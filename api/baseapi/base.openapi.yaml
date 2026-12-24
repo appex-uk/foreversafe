@@ -1,0 +1,169 @@
+openapi: "3.1.0"
+info:
+  title: ForeverSafe shared API components
+  version: "1.0"
+  description: |
+    Reusable parameters, headers and RFC 9457 problem responses shared by every ForeverSafe hosted API.
+    Draft contract for Phase 3 (TASK-051). Not implemented. See docs/hosted-api.md.
+paths: {}
+components:
+  parameters:
+    Page:
+      name: page
+      in: query
+      description: Zero-based page number.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      description: Page size.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Client-generated key, 128 random bits or more as unpadded base64url (22 to 64 characters). A repeat with the
+        same key and an identical request returns the original result and changes nothing; the same key with a different
+        request is rejected with code `idempotency_mismatch`. Keys are scoped to the authenticated account.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{22,64}$'
+    CsrfToken:
+      name: Csrf-Token
+      in: header
+      required: false
+      description: Required on every unsafe request made with the session cookie. Not used with bearer tokens.
+      schema:
+        type: string
+        maxLength: 128
+  headers:
+    RetryAfter:
+      description: Seconds to wait before retrying.
+      schema:
+        type: integer
+        minimum: 0
+    TraceId:
+      description: Identifier of the request in service logs. Also present as `traceId` in problem bodies.
+      schema:
+        type: string
+  schemas:
+    ProblemDetail:
+      type: object
+      description: |
+        RFC 9457 problem. `code` is a stable machine-readable identifier (see docs/hosted-api.md section 9). `detail` is
+        a fixed human sentence and never contains object contents, names, keys, tokens or request bodies.
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          description: A URN of the form `urn:foreversafe:problem:<code>`.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        traceId:
+          type: string
+        code:
+          type: string
+  responses:
+    BadRequest:
+      description: The request is malformed or fails validation.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Unauthorized:
+      description: |
+        No valid session, or the account is not active, or the action needs recent authentication. In the last case
+        `WWW-Authenticate` carries `error="insufficient_user_authentication"` with `max_age` (RFC 9470) and the code is
+        `step_up_required`.
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Forbidden:
+      description: The account has a relationship to the object but not the permission, or the vault is suspended.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    NotFound:
+      description: |
+        The object does not exist, or the account has no relationship to it. The two are deliberately
+        indistinguishable.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Conflict:
+      description: The request conflicts with current state.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    PayloadTooLarge:
+      description: The body, a field, or the account's storage quota exceeds a limit advertised by `getLimitsV1`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    UnprocessableEntity:
+      description: The body is well formed but fails the public-field checks of docs/format.md section 12.6.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    PreconditionRequired:
+      description: A required `If-Match` or `If-None-Match` header is missing.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    TooManyRequests:
+      description: A rate limit was exceeded.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    InternalServerError:
+      description: Internal server error. The body carries only the trace id.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    ServiceUnavailable:
+      description: |
+        The service, its store, or its authorization data is unavailable. Authorization failures to evaluate are never
+        treated as allow.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    NotImplemented:
+      description: The requested authentication method is not configured.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'

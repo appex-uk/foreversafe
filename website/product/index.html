@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Product — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/" aria-current="page"><wds-icon name="home" size="15"></wds-icon>Home</a>
+      <a class="wds-sidenav-link" href="/downloads/"><wds-icon name="download" size="15"></wds-icon>Downloads</a>
+      <a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Documentation</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page">
+        <header class="website-page-header">
+          <span class="wds-badge wds-badge--warning">UAT · Not independently audited</span>
+          <h1>Personal or hosted: keep the boundary clear</h1>
+          <p>ForeverSafe protects vault contents on the client. Identity and authorization are separate from key possession and decryption.</p>
+        </header>
+        <div class="website-content-grid">
+          <article class="wds-card"><div class="wds-card-header"><span class="wds-card-title">Personal vault</span><span class="wds-badge wds-badge--success">Runnable UAT</span></div><div class="wds-card-body website-card-body"><p>The vault owner controls a passphrase-protected key file and encrypted `.fsv` export.</p><ul><li>Desktop, browser or CLI</li><li>Device-local storage is not a backup</li><li>Optional recovery contacts</li><li>Private compartment keys</li></ul></div></article>
+          <article class="wds-card"><div class="wds-card-header"><span class="wds-card-title">Hosted evaluation</span><span class="wds-badge wds-badge--warning">Evaluation only</span></div><div class="wds-card-body website-card-body"><p>A hosted process stores opaque objects and checks account and compartment relationships.</p><ul><li>PostgreSQL persistence</li><li>JWT/session identity</li><li>Client-side decryption</li><li>Full production and RPO/RTO gates remain open</li></ul></div></article>
+        </div>
+        <section class="website-section">
+          <h2>What the server can see</h2>
+          <div class="website-content-grid">
+            <article class="wds-card"><div class="wds-card-header"><span class="wds-card-title">Protected</span></div><div class="wds-card-body"><p>Vault plaintext, passphrases and private key files remain outside the hosted service.</p></div></article>
+            <article class="wds-card"><div class="wds-card-header"><span class="wds-card-title">Visible metadata</span></div><div class="wds-card-body"><p>Accounts, relationships, identifiers, public keys, item counts and size/time metadata can remain observable.</p></div></article>
+          </div>
+        </section>
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a><a href="/downloads/">Downloads</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

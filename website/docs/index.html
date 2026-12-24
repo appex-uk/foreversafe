@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page">
+        <header class="website-page-header"><span class="wds-badge wds-badge--info">Maintained guides</span><h1>Documentation</h1><p>Browse guides rendered from the canonical Markdown in the source repository.</p></header>
+        <div class="website-doc-grid">
+          {{range .}}
+          <section class="wds-card">
+            <div class="wds-card-header"><h2 class="wds-card-title">{{.Title}}</h2>{{if .Draft}}<span class="wds-badge wds-badge--warning">Draft</span>{{end}}</div>
+            <div class="wds-card-body"><p>{{.Description}}</p><ul>{{range .Documents}}<li><a href="/docs/{{.Slug}}/">{{.Title}}</a></li>{{end}}</ul></div>
+          </section>
+          {{end}}
+        </div>
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/security/">Security</a><a href="/downloads/">Downloads</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

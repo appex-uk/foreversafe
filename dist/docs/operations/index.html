@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Operations and recovery — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        
+        <h1 id="operations-and-recovery">Operations and recovery</h1>
+<p>This runbook is for the static and hosted evaluation deployment. It does not promise production RPO/RTO, external
+standby recovery or hosted key recovery. ForeverSafe is in user acceptance testing and has not been independently
+audited.</p>
+<h2 id="separate-the-recovery-boundaries">Separate the recovery boundaries</h2>
+<p>There are three separate recovery domains:</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Domain</th>
+<th>Operator or owner action</th>
+<th>What cannot be recovered</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Static client delivery</td>
+<td>Replace a pinned web bundle and rollback the deployment</td>
+<td>Vault plaintext or files never handled by the static server</td>
+</tr>
+<tr>
+<td>Hosted database</td>
+<td>Back up PostgreSQL and application state, then restore consistently and fence writes</td>
+<td>Lost device key files or passphrases</td>
+</tr>
+<tr>
+<td>Client vault</td>
+<td>Restore <code>.fsv</code> and the matching owner/key files, or use configured recovery contacts</td>
+<td>Owner key, passphrase or sufficient recovery shares when all are lost</td>
+</tr>
+</tbody>
+</table>
+<p>The hosted database stores opaque objects and metadata. It does not store plaintext, owner passphrases or private key
+files. A database restore is not a vault-key recovery mechanism.</p>
+<h2 id="health-and-monitoring">Health and monitoring</h2>
+<p>Static <code>foreversafe-server</code>:</p>
+<ul>
+<li>no <code>/live</code> or <code>/ready</code> API is implemented; inspect process liveness and HTTP GET/HEAD behavior;</li>
+<li>use <code>-access-log</code> and <code>-log-format=json</code> for request logs;</li>
+<li>use <code>-metrics</code> to expose <code>/metrics</code> without a third-party exporter;</li>
+<li>logs include <code>X-Trace-ID</code> values; do not log request bodies or secrets.</li>
+</ul>
+<p>Hosted <code>foreversafe-hosted</code>:</p>
+<ul>
+<li><code>GET /live</code> is process liveness;</li>
+<li><code>GET /ready</code> fails with HTTP 503 when storage or recovery state prevents writes;</li>
+<li>PostgreSQL, authentication and authorization state all affect startup/readiness;</li>
+<li>response trace IDs and stable problem codes provide correlation.</li>
+</ul>
+<p>For the evaluation Compose stack:</p>
+<pre><code class="language-sh">curl -fsS http://127.0.0.1:8080/live
+curl -fsS http://127.0.0.1:8080/ready
+curl -fsS http://127.0.0.1:8081/
+</code></pre>
+<p>Do not expose these loopback HTTP ports publicly. External production monitoring and alert delivery are operator
+integration work, not a built-in SaaS service.</p>
+<p>Alert on rising 401/403/423/503 rates, database or audit-stream write failures, restore epoch changes, repeated
+authentication or relationship failures, and delayed owner-replacement notifications.</p>
+<h2 id="static-deployment">Static deployment</h2>
+<p>Build from the pinned source:</p>
+<pre><code class="language-sh">make web
+make build
+make verify-release
+</code></pre>
+<p>Run loopback-only:</p>
+<pre><code class="language-sh">bin/foreversafe-server -addr 127.0.0.1:8080 -root web
+</code></pre>
+<p>Before a network deployment:</p>
+<ol>
+<li>Use <code>-allow-remote</code> only with TLS in front.</li>
+<li>Add required host names with <code>-allow-host</code>.</li>
+<li>Confirm CSP, COOP, COEP, CORP and asset pins.</li>
+<li>Compare the startup manifest with approved release artifacts.</li>
+<li>Use atomic publishing so one deploy cannot expose a mixed bundle.</li>
+<li>Retain the previous bundle for rollback.</li>
+</ol>
+<p>A static rollback is a rollback of browser assets, not vault data. Do not roll forward or backward without checking
+format compatibility because older clients can reject newer vault layouts.</p>
+<h2 id="hosted-deployment">Hosted deployment</h2>
+<p>Build and configure the hosted target:</p>
+<pre><code class="language-sh">podman build --target hosted -t foreversafe-hosted:local .
+podman build --target static -t foreversafe-static:local .
+export FOREVERSAFE_POSTGRES_PASSWORD=&quot;$(openssl rand -hex 32)&quot;
+podman compose --env-file compose.env.example up --build
+</code></pre>
+<p>Deployment prerequisites:</p>
+<ul>
+<li>a reachable PostgreSQL 17-compatible evaluation database;</li>
+<li>a secure, mode <code>0700</code> auth volume;</li>
+<li>HTTPS issuer and JWKS endpoints;</li>
+<li>an injected PostgreSQL DSN containing no source-controlled credential;</li>
+<li>external TLS for any public browser origin.</li>
+</ul>
+<p>The containers use read-only roots and drop Linux capabilities. PostgreSQL data remains in <code>pgdata</code>; account,
+session and authorization data remain in <code>hosted-auth</code>.</p>
+<p>Before restart or upgrade:</p>
+<ol>
+<li>Verify the previous image and configuration are recorded.</li>
+<li>Back up PostgreSQL and the auth volume.</li>
+<li>Confirm that migrations are compatible and reversible or that rollback is possible.</li>
+<li>Fence writes if object or audit consistency is uncertain.</li>
+<li>Restart hosted containers and wait for <code>/ready</code> before accepting traffic.</li>
+<li>Run a focused read/create/rollback check against test data.</li>
+</ol>
+<p>An application-only container rollback does not reverse a migrated database or a restored PostgreSQL state.</p>
+<h2 id="postgresql-backup">PostgreSQL backup</h2>
+<p>For the evaluation stack, create a custom PostgreSQL dump:</p>
+<pre><code class="language-sh">podman compose exec -T postgres \
+  pg_dump -Fc -U foreversafe -d foreversafe &gt;/secure/foreversafe.dump
+</code></pre>
+<p>Do not place the dump on an unencrypted public or shared volume. The dump contains opaque object metadata and
+ciphertext, but it can still expose relationship and activity metadata.</p>
+<p>The supported repeatable smoke also exports this dump and restores it into an isolated
+<code>foreversafe_restore</code> database:</p>
+<pre><code class="language-sh">make hosted-smoke
+</code></pre>
+<p>The smoke verifies vault persistence, hosted restart, dump/restore, readiness loss and readiness recovery. It does
+not measure or claim production RPO/RTO.</p>
+<p>For a real operator backup, define:</p>
+<ul>
+<li>backup schedule and retained copies;</li>
+<li>PostgreSQL consistency point;</li>
+<li>auth-volume backup point;</li>
+<li>relationship and security-event audit retention;</li>
+<li>encryption and access control for the backup;</li>
+<li>target and recovery-time objectives;</li>
+<li>approval and restore fencing procedure.</li>
+</ul>
+<h2 id="restore-fencing">Restore fencing</h2>
+<p>A restore can move the database backward. The hosted service tracks a restore epoch and compartment fences. After a
+restore, stale change cursors and fenced compartments must not silently accept writes.</p>
+<p>Restore procedure:</p>
+<ol>
+<li>Stop accepting user writes and preserve the pre-restore database and audit evidence.</li>
+<li>Restore PostgreSQL and the auth-volume state together or document the separate points-in-time.</li>
+<li>Reconcile relationship and account audit events.</li>
+<li>Advance or record the restore epoch through the supported recovery procedure.</li>
+<li>Inspect fenced compartments and unreconciled removals.</li>
+<li>Require reviewed <code>reviewed_audit_seq</code> repair evidence before clearing a compartment fence.</li>
+<li>Confirm <code>/ready</code> is UP and run a focused read/write check.</li>
+</ol>
+<p>Do not directly clear <code>restore_fence</code> or edit restore state to make readiness pass. A repair is only complete after
+the audit/removal state has been reviewed and the same restore epoch/cursor rules are satisfied.</p>
+<p>The repository test gates are:</p>
+<pre><code class="language-sh">make recovery-exercise
+make hosted-verification
+</code></pre>
+<p><code>make recovery-exercise</code> covers epoch, fence and repeated-restore behavior in the repository. It does not replace
+PostgreSQL PITR, standby failover or infrastructure RPO/RTO exercises.</p>
+<h2 id="postgresql-restore-into-isolation">PostgreSQL restore into isolation</h2>
+<p>Create an isolated restore database for verification:</p>
+<pre><code class="language-sh">podman compose exec -T postgres createdb -U foreversafe foreversafe_restore
+podman compose exec -T postgres pg_restore --clean --if-exists --no-owner --no-privileges \
+  -U foreversafe -d foreversafe_restore &lt;/secure/foreversafe.dump
+podman compose exec -T postgres psql -U foreversafe -d foreversafe_restore \
+  -c 'SELECT vault_id FROM hosted_vaults LIMIT 20'
+</code></pre>
+<p>An isolated restore proves database transport and object visibility only. It does not prove live relationship
+repair, auth-volume consistency or a production recovery fence.</p>
+<p>Before replacing the live database, stop writes, stop the hosted process, preserve audit evidence and reconcile the
+selected recovery point. Resuming with stale relationships or an uncleared restore fence is unsafe.</p>
+<h2 id="client-vault-recovery">Client vault recovery</h2>
+<p>For a local vault:</p>
+<ol>
+<li>Obtain the latest <code>.fsv</code> vault export.</li>
+<li>Obtain the matching owner key file and passphrase or the configured recovery circle.</li>
+<li>Import only the copy with a trusted, independently established freshness state.</li>
+<li>Stop if the app reports divergent or older history.</li>
+<li>Download a new vault and key backup after successful recovery.</li>
+</ol>
+<p>Use recovery contacts when owner access is lost:</p>
+<pre><code class="language-text">Create recovery request -&gt; send vault and request out of band -&gt;
+verified contacts release shares -&gt; reconstruct new owner access
+</code></pre>
+<p>Recovery never relays private key files or passphrases through the hosted service. Contacts must verify request
+fingerprints over an independent trusted channel.</p>
+<p>Without enough recovery shares or a matching owner key and passphrase, the vault is permanently inaccessible.
+The hosted operator cannot reset passphrases or decrypt vault contents.</p>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Operator action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/live</code> UP, <code>/ready</code> 503</td>
+<td>Check PostgreSQL, restore fence and recovery epoch; do not assume application failure.</td>
+</tr>
+<tr>
+<td>PostgreSQL unavailable</td>
+<td>Preserve process and audit evidence; stop writes; restore connectivity or database service.</td>
+</tr>
+<tr>
+<td>Vault read fails after restore</td>
+<td>Check restore epoch, stale cursor and compartment fence; compare client head history.</td>
+</tr>
+<tr>
+<td>Vault write returns 423 or <code>restore_fence</code></td>
+<td>Stop retries, review the compartment audit/removal state and perform authorized repair.</td>
+</tr>
+<tr>
+<td>Vault write returns 409 <code>epoch_changed</code></td>
+<td>Do not resend blindly; refresh/verify state and reconcile the restore epoch.</td>
+</tr>
+<tr>
+<td>Identity is rejected</td>
+<td>Verify issuer, audience, JWKS, immutable subject and active account binding; do not link by email.</td>
+</tr>
+<tr>
+<td>Static client integrity warning</td>
+<td>Do not enter a passphrase; stop delivery and compare bundle, pins and origin.</td>
+</tr>
+<tr>
+<td>Missing vault or key</td>
+<td>Locate an independent export or recovery circle; operator database backups do not supply client keys.</td>
+</tr>
+<tr>
+<td>Divergent vault copies</td>
+<td>Preserve both copies and reconcile them manually; do not overwrite one automatically.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="incident-closure">Incident closure</h2>
+<p>Record:</p>
+<ul>
+<li>UTC timeline and trace IDs;</li>
+<li>stable problem codes and affected vault/compartment identifiers when authorized;</li>
+<li>PostgreSQL backup or restore point;</li>
+<li>auth-volume point;</li>
+<li>restore epoch and fenced-compartment state;</li>
+<li>containment and rollback actions;</li>
+<li>data-loss or metadata-exposure impact;</li>
+<li>recovery evidence and follow-up work.</li>
+</ul>
+<p>Do not include tokens, request bodies, passphrases, key files or plaintext in incident records.</p>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

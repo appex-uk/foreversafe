@@ -1,0 +1,71 @@
+# Evaluation-only Compose deployment. TLS terminates at an external reverse proxy;
+# direct container HTTP is not a production browser trust boundary.
+name: foreversafe
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: foreversafe
+      POSTGRES_USER: foreversafe
+      POSTGRES_PASSWORD: ${FOREVERSAFE_POSTGRES_PASSWORD:?set FOREVERSAFE_POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U foreversafe -d foreversafe"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
+
+  hosted:
+    build:
+      context: .
+      target: hosted
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      FOREVERSAFE_HOSTED_ADDRESS: 0.0.0.0:8080
+      FOREVERSAFE_HOSTED_POSTGRES_DSN: host=postgres port=5432 dbname=foreversafe user=foreversafe password=${FOREVERSAFE_POSTGRES_PASSWORD:?set FOREVERSAFE_POSTGRES_PASSWORD} sslmode=disable
+      FOREVERSAFE_HOSTED_AUTH_DIR: /var/lib/foreversafe/auth
+      FOREVERSAFE_HOSTED_ISSUER: ${FOREVERSAFE_HOSTED_ISSUER:-https://issuer.example}
+      FOREVERSAFE_HOSTED_AUDIENCE: ${FOREVERSAFE_HOSTED_AUDIENCE:-foreversafe-api}
+      FOREVERSAFE_HOSTED_JWKS_URL: ${FOREVERSAFE_HOSTED_JWKS_URL:-https://issuer.example/.well-known/jwks.json}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - hosted-auth:/var/lib/foreversafe/auth
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build:
+      context: .
+      target: static
+    ports:
+      - "127.0.0.1:8081:8081"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  pgdata:
+  hosted-auth:

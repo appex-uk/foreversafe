@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Configuration and deployment — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        
+        <h1 id="configuration-and-deployment-reference">Configuration and deployment reference</h1>
+<p>This reference describes implemented static and hosted server configuration. It excludes the format and hosted
+protocol designs. ForeverSafe is in user acceptance testing and is not an independently audited production service.</p>
+<h2 id="static-web-server">Static web server</h2>
+<p><code>foreversafe-server</code> serves a directory of browser assets. It stores no vault, key, plaintext or session state.
+Its cryptography runs in the browser or Wasm worker.</p>
+<pre><code class="language-sh">bin/foreversafe-server -addr 127.0.0.1:8080 -root web
+</code></pre>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Option</th>
+<th>Default</th>
+<th>Implemented behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-addr</code></td>
+<td><code>127.0.0.1:8080</code></td>
+<td>TCP listen address. It must be loopback unless <code>-allow-remote</code> is set.</td>
+</tr>
+<tr>
+<td><code>-root</code></td>
+<td><code>web</code></td>
+<td>Directory whose files are served; it must exist and cannot be empty.</td>
+</tr>
+<tr>
+<td><code>-access-log</code></td>
+<td>off</td>
+<td>Emits one structured or text access log line per request.</td>
+</tr>
+<tr>
+<td><code>-log-format</code></td>
+<td><code>text</code></td>
+<td>Logger format: <code>text</code> or <code>json</code>.</td>
+</tr>
+<tr>
+<td><code>-metrics</code></td>
+<td>off</td>
+<td>Serves bounded generic HTTP metrics at <code>/metrics</code>.</td>
+</tr>
+<tr>
+<td><code>-rate-limit-per-minute</code></td>
+<td><code>0</code></td>
+<td>Per-IP request limit; zero disables the limit. Negative values are invalid.</td>
+</tr>
+<tr>
+<td><code>-allow-remote</code></td>
+<td>off</td>
+<td>Allows a non-loopback address. It does not provide TLS.</td>
+</tr>
+<tr>
+<td><code>-allow-host</code></td>
+<td>none</td>
+<td>Adds an accepted <code>Host</code> value. Repeat the option for multiple names.</td>
+</tr>
+</tbody>
+</table>
+<p>The server also has positive fixed HTTP and shutdown timeout defaults:</p>
+<ul>
+<li>read-header timeout: 5 seconds;</li>
+<li>read timeout: 10 seconds;</li>
+<li>write timeout: 60 seconds;</li>
+<li>idle timeout: 120 seconds;</li>
+<li>shutdown timeout: 5 seconds.</li>
+</ul>
+<p>Loopback deployment accepts <code>localhost</code>, IPv4 loopback addresses and IPv6 loopback. A non-loopback address fails
+unless <code>-allow-remote</code> is explicitly set. If <code>-allow-remote</code> is set without <code>-allow-host</code>, a remote Host header is
+accepted because the process cannot know the deployment names.</p>
+<p>Startup rejects an empty root, malformed listen address, bad host value, invalid log format, negative rate limit,
+and non-positive HTTP or shutdown timeout. A missing root directory also fails to start.</p>
+<p>The static server:</p>
+<ul>
+<li>accepts only GET and HEAD;</li>
+<li>confines paths with <code>os.Root</code>;</li>
+<li>rejects dotfile paths and directory listings;</li>
+<li>sets strict CSP and cross-origin isolation headers;</li>
+<li>disables caching of files with <code>Cache-Control: no-cache</code>;</li>
+<li>logs each served file and its SHA-256 at startup;</li>
+<li>emits <code>X-Trace-ID</code> on responses.</li>
+</ul>
+<p>Every public or network-facing deployment must use HTTPS in front of the static server. <code>-allow-remote</code> only permits
+binding beyond loopback; it does not add TLS. A hostile or replaceable browser origin can serve modified application
+code, so pins and the server manifest are not authentication against wholesale origin compromise.</p>
+<h2 id="hosted-service">Hosted service</h2>
+<p><code>foreversafe-hosted</code> is the evaluation hosted API process. It requires PostgreSQL and external identity
+configuration.</p>
+<pre><code class="language-sh">bin/foreversafe-hosted \
+  -postgres-dsn 'host=postgres.example port=5432 dbname=foreversafe sslmode=require' \
+  -auth-dir /secure/foreversafe/auth \
+  -issuer https://issuer.example \
+  -audience foreversafe-api \
+  -jwks-url https://issuer.example/.well-known/jwks.json
+</code></pre>
+<p>Environment variables override the defaults listed by the process. Flags override environment variables:</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Environment variable</th>
+<th>Flag</th>
+<th>Default</th>
+<th>Implemented behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_ADDRESS</code></td>
+<td><code>-addr</code></td>
+<td><code>127.0.0.1:8080</code></td>
+<td>Listen address.</td>
+</tr>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_POSTGRES_DSN</code></td>
+<td><code>-postgres-dsn</code></td>
+<td>required</td>
+<td>PostgreSQL DSN used for migrations and object storage.</td>
+</tr>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_AUTH_DIR</code></td>
+<td><code>-auth-dir</code></td>
+<td>required</td>
+<td>Account, session and authorization snapshot directory.</td>
+</tr>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_ISSUER</code></td>
+<td><code>-issuer</code></td>
+<td>required</td>
+<td>Exact allowed HTTPS JWT issuer.</td>
+</tr>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_AUDIENCE</code></td>
+<td><code>-audience</code></td>
+<td>required</td>
+<td>Allowed JWT audience.</td>
+</tr>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_JWKS_URL</code></td>
+<td><code>-jwks-url</code></td>
+<td>required</td>
+<td>HTTPS JWKS endpoint URL.</td>
+</tr>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_IDLE_SESSION</code></td>
+<td><code>-idle-session</code></td>
+<td><code>30m</code></td>
+<td>Browser-session idle lifetime; must be positive.</td>
+</tr>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_ABSOLUTE_SESSION</code></td>
+<td><code>-absolute-session</code></td>
+<td><code>12h</code></td>
+<td>Browser-session absolute lifetime; must be positive.</td>
+</tr>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_SHUTDOWN_TIMEOUT</code></td>
+<td><code>-shutdown-timeout</code></td>
+<td><code>10s</code></td>
+<td>Graceful shutdown timeout; must be positive.</td>
+</tr>
+</tbody>
+</table>
+<p>Startup requires a non-empty value for every required field. Issuer and JWKS values must be HTTPS URLs. The PostgreSQL
+DSN must parse successfully. Invalid durations are zeroed and rejected as non-positive. Missing settings, an invalid
+DSN, an unreachable database, migration failure or an invalid auth directory stops startup.</p>
+<p>The auth directory is created with mode <code>0700</code> or narrower. It must not be a symlink or non-directory. Account,
+session and authorization snapshot files are written mode <code>0600</code>. The directory may contain operator identity state,
+but the process never writes vault plaintext, owner key material or passphrases.</p>
+<p>The hosted process:</p>
+<ul>
+<li>migrates PostgreSQL at startup;</li>
+<li>loads account, session and authorization snapshots;</li>
+<li>validates JWT issuer, audience and JWKS signature;</li>
+<li>removes test-only account headers instead of trusting them;</li>
+<li>protects state-changing browser requests with a CSRF token;</li>
+<li>serves <code>/live</code> and <code>/ready</code>;</li>
+<li>returns readiness 503 when PostgreSQL or recovery/restore state prevents writes;</li>
+<li>shuts down gracefully on SIGINT or SIGTERM.</li>
+</ul>
+<h3 id="bootstrap-an-evaluation-account">Bootstrap an evaluation account</h3>
+<pre><code class="language-sh">bin/foreversafe-hosted bootstrap-admin \
+  -auth-dir /secure/foreversafe/auth \
+  -account-id 11111111-1111-1111-1111-111111111111 \
+  -issuer https://issuer.example \
+  -subject immutable-subject-id \
+  -vault-id 01010101010101010101010101010101
+</code></pre>
+<p>The <code>vault-id</code> is optional. It must be 32 lowercase or uppercase hexadecimal characters and creates an owner
+authorization entry for that vault. A rerun with the same account and exact issuer/subject is safe. A rerun with a
+different identity for the same account is rejected. Bootstrap creates no vault, key, plaintext or database credential.</p>
+<p>Credential-free examples are:</p>
+<ul>
+<li>hosted-config.example.env (not published on this site) for environment variables;</li>
+<li>compose.env.example (not published on this site) for Compose evaluation variables.</li>
+</ul>
+<p>Never commit a PostgreSQL password or DSN containing a credential.</p>
+<h2 id="container-evaluation">Container evaluation</h2>
+<p>The repository Dockerfile has separate <code>hosted</code> and <code>static</code> runtime targets. Both run as the non-root
+<code>foreversafe</code> account. The Compose deployment adds a PostgreSQL 17 container and two persistent volumes:</p>
+<ul>
+<li><code>pgdata</code>: PostgreSQL database storage;</li>
+<li><code>hosted-auth</code>: account, session and authorization snapshots.</li>
+</ul>
+<p>Build the targets:</p>
+<pre><code class="language-sh">podman build --target hosted -t foreversafe-hosted:local .
+podman build --target static -t foreversafe-static:local .
+</code></pre>
+<p>Set the PostgreSQL password outside source control and start the evaluation stack:</p>
+<pre><code class="language-sh">export FOREVERSAFE_POSTGRES_PASSWORD=&quot;$(openssl rand -hex 32)&quot;
+podman compose --env-file compose.env.example up --build
+</code></pre>
+<p>Loopback publishes:</p>
+<ul>
+<li>static client: <code>127.0.0.1:8081</code>;</li>
+<li>hosted API and probes: <code>127.0.0.1:8080</code>.</li>
+</ul>
+<p>PostgreSQL is not published to a host port. Compose containers use plaintext PostgreSQL on the Compose network and
+plain HTTP for both host-facing ports. External TLS termination is required before any public exposure. The stack
+does not add DNS, HSTS, certificates, a production reverse proxy or an approved IdP.</p>
+<p>Stop the stack without preserving evaluation data:</p>
+<pre><code class="language-sh">podman compose down -v
+</code></pre>
+<p>Do not use <code>down -v</code> if the operator intends to retain data. PostgreSQL, authentication and authorization backups
+have separate recovery boundaries and require restore fencing; see <a href="/docs/operational-controls/">Operational controls</a>.</p>
+<h2 id="persistence-and-secrets">Persistence and secrets</h2>
+<p>The static server has no persisted application state. Hosted persistence is split across:</p>
+<ul>
+<li>PostgreSQL for vault objects and hosted database state;</li>
+<li>the auth directory for accounts, sessions and authorization snapshots;</li>
+<li>client devices for encrypted vault files and decryption keys.</li>
+</ul>
+<p>Back up PostgreSQL and the auth-directory volume as separately consistent operator assets. A database restore can
+produce stale relationships or a previous restore epoch and must not silently reopen writes. Client key files,
+passphrases, vault exports and recovery shares are not recoverable from the hosted database.</p>
+<p>Use an approved secret manager or process environment for database passwords and DSNs. The Docker image contains no
+embedded credential or default PostgreSQL password.</p>
+<h2 id="startup-checks-and-failure-behavior">Startup checks and failure behavior</h2>
+<p>Representative checks:</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Condition</th>
+<th>Expected result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Static address is non-loopback without <code>-allow-remote</code></td>
+<td>Startup rejects with a loopback/TLS instruction.</td>
+</tr>
+<tr>
+<td>Static root is missing</td>
+<td>Startup fails to open the content root.</td>
+</tr>
+<tr>
+<td>Invalid static log format or negative rate limit</td>
+<td>Startup validation fails.</td>
+</tr>
+<tr>
+<td>Hosted required setting is missing</td>
+<td>Hosted process exits with a named required setting error.</td>
+</tr>
+<tr>
+<td>Hosted issuer or JWKS URL is not HTTPS</td>
+<td>Hosted process rejects the URL.</td>
+</tr>
+<tr>
+<td>PostgreSQL DSN is invalid or unreachable</td>
+<td>Startup exits with invalid DSN or connection failure.</td>
+</tr>
+<tr>
+<td>Auth directory is missing or unsafe</td>
+<td>Process creates a secure directory or rejects symlinks and unsafe targets.</td>
+</tr>
+<tr>
+<td>PostgreSQL stops after startup</td>
+<td><code>/ready</code> returns HTTP 503; <code>/live</code> remains HTTP 200.</td>
+</tr>
+<tr>
+<td>Bootstrap identity conflicts with an account</td>
+<td>Bootstrap exits rather than changing the binding.</td>
+</tr>
+</tbody>
+</table>
+<p>For a repeatable smoke that exercises container startup, authentication, restart and restore behavior, run:</p>
+<pre><code class="language-sh">make hosted-smoke
+</code></pre>
+<p>The smoke is evaluation-only and requires Podman, <code>curl</code>, <code>openssl</code> and the PostgreSQL tools inside the Compose
+environment. Public TLS, external standby/RPO/RTO, real IdP/JWKS and production signing remain separate gates.</p>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

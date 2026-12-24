@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Security — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation"><a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a></aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page">
+        <header class="website-page-header"><span class="wds-badge wds-badge--danger">Unaudited UAT</span><h1>Security status</h1><p>ForeverSafe is in user acceptance testing and has not been independently audited. Use test data and keep independent copies.</p></header>
+        <div class="website-content-grid">
+          <article class="wds-card"><div class="wds-card-header"><span class="wds-card-title">Trust boundaries</span></div><div class="wds-card-body"><p>Passphrases, key material and plaintext are client-side. A compromised device or browser origin can read active secrets.</p></div></article>
+          <article class="wds-card"><div class="wds-card-header"><span class="wds-card-title">Hosted metadata</span></div><div class="wds-card-body"><p>The hosted service can observe identities, relationships, identifiers, item counts and timing even when bodies are opaque.</p></div></article>
+          <article class="wds-card"><div class="wds-card-header"><span class="wds-card-title">Unresolved gates</span></div><div class="wds-card-body"><ul><li>Independent audit</li><li>Production signing and notarization</li><li>Native Windows/Linux runtime evidence</li><li>External RPO/RTO and standby proof</li></ul></div></article>
+          <article class="wds-card"><div class="wds-card-header"><span class="wds-card-title">Reporting</span></div><div class="wds-card-body"><p>Do not publish secrets or vulnerable details publicly. Use a private maintainer channel until an approved disclosure address is published.</p></div></article>
+        </div>
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/downloads/">Downloads</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

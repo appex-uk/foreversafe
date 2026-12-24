@@ -1,0 +1,15 @@
+version: "2"
+sql:
+  - engine: postgresql
+    queries:
+      - queries/hosted.sql
+    schema:
+      - migrations/
+    gen:
+      go:
+        package: repository
+        out: repository
+        sql_package: database/sql
+        emit_interface: true
+        emit_empty_slices: true
+        emit_prepared_queries: true

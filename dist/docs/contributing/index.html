@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contributor guide — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        
+        <h1 id="contributor-onboarding">Contributor onboarding</h1>
+<p>This guide gets a new engineer from a clean checkout to a focused, tested change. Start with
+<a href="/docs/architecture/">Architecture</a> for component ownership and trust boundaries.</p>
+<h2 id="prerequisites">Prerequisites</h2>
+<p>Required for the normal Go and static-web workflow:</p>
+<ul>
+<li>Go 1.27 or the version declared in go.mod (not published on this site);</li>
+<li>Make;</li>
+<li>Git, for normal source control even though a workspace may be exported without <code>.git</code>;</li>
+<li>Node 22 or newer for the browser/CDP test tools;</li>
+<li>a Chrome, Edge, Chromium or Playwright-compatible browser for browser tests.</li>
+</ul>
+<p>Optional or platform-specific:</p>
+<ul>
+<li>Wails v2.17.2 for <code>make desktop</code>;</li>
+<li>macOS development tools for a native macOS app;</li>
+<li>Podman or Docker-compatible Compose plus <code>curl</code> and <code>openssl</code> for hosted smoke tests;</li>
+<li>PostgreSQL tools inside the Compose containers for hosted restore smoke checks;</li>
+<li>a Windows runner for TASK-014 and Windows runtime evidence.</li>
+</ul>
+<p>Linux and Intel-macOS desktop runtimes are not currently verified. Windows is cross-build-only until its storage and
+native UI tests run on Windows. macOS evidence is arm64; it is not proof of Intel-macOS or native mobile behavior.</p>
+<p>Use test data and avoid production credentials. The project is UAT and not independently audited.</p>
+<h2 id="clean-setup">Clean setup</h2>
+<p>From the repository root:</p>
+<pre><code class="language-sh">go version
+make build
+make verify-release
+./bin/fs -h
+./bin/foreversafe-server -h
+./bin/foreversafe-hosted -h
+</code></pre>
+<p><code>make build</code> produces:</p>
+<ul>
+<li><code>bin/fs</code>;</li>
+<li><code>bin/foreversafe-server</code>;</li>
+<li><code>bin/foreversafe-hosted</code>.</li>
+</ul>
+<p><code>make verify-release</code> checks the committed browser bundle and pinned WDS assets. It does not create or verify a
+production platform signature.</p>
+<p>Run the personal client locally:</p>
+<pre><code class="language-sh">make run
+</code></pre>
+<p>Open <code>http://127.0.0.1:8080/</code>. The static server stores no vault state.</p>
+<h2 id="repository-orientation">Repository orientation</h2>
+<p>Read <a href="/docs/architecture/">Architecture</a>, then find code by responsibility:</p>
+<ul>
+<li>CLI: <code>cmd/fs/</code>;</li>
+<li>Wasm/browser bridge: <code>cmd/foreversafe-wasm/</code>, <code>web/</code>;</li>
+<li>Wails desktop: <code>desktop/</code>;</li>
+<li>static server: <code>cmd/foreversafe-server/</code>, <code>internal/webserver/</code>;</li>
+<li>hosted process: <code>cmd/foreversafe-hosted/</code>, <code>internal/auth/</code>, <code>internal/authz/</code>, <code>internal/hosted/</code>;</li>
+<li>vault, crypto and recovery: <code>internal/vault/</code>, <code>internal/crypto/</code>, <code>internal/shamir/</code>, <code>internal/recordchain/</code>;</li>
+<li>local storage and heads: <code>internal/storage/</code>, <code>internal/heads/</code>;</li>
+<li>HTTP contracts: <code>api/*/openapi.yaml</code> and generated <code>api/*/api.gen.go</code>;</li>
+<li>browser tests: <code>test/browser/</code>, <code>internal/browsertest/</code>;</li>
+<li>integration/release tests: <code>test/</code>, <code>scripts/</code>, <code>Makefile</code>.</li>
+</ul>
+<p>Add or edit package tests next to the implementation. Browser scenarios live in <code>test/browser/</code>; desktop tests live in
+<code>desktop/</code>.</p>
+<h2 id="development-loop">Development loop</h2>
+<p>Use a focused test first, then expand only for cross-component risk.</p>
+<pre><code class="language-sh">go test -count=1 ./internal/vault
+go test -count=1 ./internal/hosted
+go test -count=1 ./test/browser
+</code></pre>
+<p>For a package change:</p>
+<ol>
+<li>Read the adjacent implementation and tests.</li>
+<li>Add a failing focused test with the smallest relevant behavior.</li>
+<li>Implement the change.</li>
+<li>Run the package test.</li>
+<li>Run its browser, desktop or hosted integration surface if the component crosses those boundaries.</li>
+<li>Run <code>make verify-release</code> after any web asset or pin change.</li>
+<li>Run broader checks only when required by the task or integration milestone.</li>
+</ol>
+<p>The repository broadly uses table-driven Go tests and <code>t.Parallel()</code> where independent. Follow the surrounding package
+style rather than introducing a new framework.</p>
+<h2 id="web-and-wds-workflow">Web and WDS workflow</h2>
+<p>The web build uses the checked-in runtime snapshot in <code>third_party/wds</code> by default. Do not edit <code>third_party/wds</code> or
+<code>web/wds</code> directly.</p>
+<p>Normal web change:</p>
+<pre><code class="language-sh">make web
+make verify-release
+make run
+</code></pre>
+<p>After any change under <code>web/</code>, rerun <code>make web</code> and <code>make verify-release</code>. The pin target rewrites hashes in
+<code>web/index.html</code>; stale pins make the browser fail closed.</p>
+<p>For intentional canonical WDS updates:</p>
+<pre><code class="language-sh">make wds-update WDS_CANONICAL=/explicit/path/to/wds
+</code></pre>
+<p>Review all resulting changes:</p>
+<ul>
+<li><code>third_party/wds/</code>;</li>
+<li><code>web/wds/</code>;</li>
+<li><code>wds.manifest</code>;</li>
+<li><code>wds.version</code>;</li>
+<li><code>web/index.html</code>;</li>
+<li>browser manifest/pin tests.</li>
+</ul>
+<p>Never edit vendored WDS files as part of feature work.</p>
+<h2 id="browser-debugging">Browser debugging</h2>
+<p>Browser tests use the real static server and pinned asset bundle. They capture CSP violations, network requests,
+console output, uncaught exceptions and worker behavior.</p>
+<p>Run a focused browser suite:</p>
+<pre><code class="language-sh">go test -count=1 ./test/browser
+</code></pre>
+<p>Run the browser suite with one browser or skip explicitly:</p>
+<pre><code class="language-sh">FOREVERSAFE_BROWSER=/path/to/browser go test -count=1 ./test/browser
+FOREVERSAFE_BROWSER=off go test -count=1 ./test/browser
+</code></pre>
+<p>Browser tests skip with a reason when Node or a browser is unavailable. Read <a href="/docs/browser-tests/">Browser tests</a> for
+the CDP helpers, CSP behavior and download/profile handling.</p>
+<p>Debug a browser by launching <code>make run</code>, opening the loopback URL and inspecting:</p>
+<ul>
+<li>CSP violations in browser developer tools;</li>
+<li>worker startup and Wasm errors;</li>
+<li>integrity failure banners;</li>
+<li>network requests limited to static and expected API origins;</li>
+<li>download completion, because the browser may not report that a file was saved.</li>
+</ul>
+<p>Do not enter test passphrases on an integrity-failed or untrusted origin.</p>
+<h2 id="desktop-debugging">Desktop debugging</h2>
+<p>Install Wails prerequisites, then build:</p>
+<pre><code class="language-sh">make desktop
+</code></pre>
+<p>The target rebuilds web assets, runs pinning and produces <code>desktop/build/bin/</code>. On macOS, the app is an ad-hoc UAT
+bundle unless a real signing workflow is supplied.</p>
+<p>Native file dialogs live in <code>desktop/app.go</code>; cryptography remains in the embedded browser/Wasm bundle. Desktop tests
+cover prepared-byte save boundaries and pinned assets, but native dialog and IndexedDB behavior must still be exercised
+on the target runtime.</p>
+<p>Use <a href="/docs/desktop-runtime-matrix/">Desktop runtime matrix</a> to determine what a platform claim is allowed to say.</p>
+<h2 id="hosted-and-container-debugging">Hosted and container debugging</h2>
+<p>Build and smoke-test the hosted evaluation:</p>
+<pre><code class="language-sh">make build
+make hosted-smoke
+</code></pre>
+<p>The smoke requires Podman or Docker-compatible Compose, plus <code>curl</code> and <code>openssl</code>. It builds hosted/static containers,
+provisions a test account, creates/reads a vault fixture, restarts the hosted process and exercises PostgreSQL
+dump/restore and readiness behavior.</p>
+<p>The Compose stack is evaluation-only:</p>
+<ul>
+<li>plain HTTP loopback;</li>
+<li>plaintext PostgreSQL on the Compose network;</li>
+<li>external TLS required for public use;</li>
+<li>approved IdP/JWKS required for real identity;</li>
+<li>no production RPO/RTO or external standby exercise.</li>
+</ul>
+<p>Inspect <a href="/docs/configuration/">Configuration</a>, <a href="/docs/operations/">Operations</a> and <a href="/docs/server/">Server</a> before changing startup,
+persistence or deployment behavior.</p>
+<h2 id="website-changes">Website changes</h2>
+<p>The product marketing site is separate from the vault application and lives in <code>website/</code>. Its static build uses the
+checked-in WDS snapshot and the Go Markdown renderer declared in <code>go.mod</code>:</p>
+<pre><code class="language-sh">make website
+make website-check
+</code></pre>
+<p>Edit website templates under <code>website/</code> and guide content under <code>docs/</code>, not <code>website/dist/</code> or vendored WDS files.
+The documentation manifest in <code>cmd/foreversafe-website-docs/main.go</code> controls the published guides and their
+categories; draft hosted designs are labelled. The maintainer release runbook and phase archives are not published.
+Links to other unpublished source files appear as text with an explicit notice. The build copies WDS from
+<code>third_party/wds</code> and renders the curated guides as static HTML. <code>website/dist/</code> is generated and should not be hand-edited.
+Each build also creates <code>website/dist.zip</code> and prints its path for Cloudflare Pages direct upload. The ZIP contains the
+site files at its root. Set <code>WEBSITE_OUT</code> to a new or empty directory when testing without replacing the default output;
+its archive is written alongside it as <code>&lt;WEBSITE_OUT&gt;.zip</code>. Creating the ZIP requires the <code>zip</code> command.
+Documentation screenshots belong in <code>website/</code> and use repository-relative Markdown image paths such as
+<code>../website/app-screenshot.png</code>. Add each image to the copy list in <code>website/scripts/build.sh</code>; the renderer rewrites
+the path for the site, and <code>make website-check</code> checks the resulting asset. Use fictional data and meaningful alt text.</p>
+<p>For a local preview:</p>
+<pre><code class="language-sh">make website
+python3 -m http.server 18083 --directory website/dist
+</code></pre>
+<p>Open <code>http://127.0.0.1:18083/</code>. Verify the home, product, downloads, docs and security pages. Use the real-browser
+CDP helper for a smoke if Node and a browser are available.</p>
+<p>Before requesting review:</p>
+<ol>
+<li>Update maintained source HTML under <code>website/</code>;</li>
+<li>reuse WDS components and tokens; do not add raw colors or competing component styles;</li>
+<li>keep WDS assets sourced from <code>third_party/wds</code>;</li>
+<li>run <code>make website-check</code> to check generated links and heading fragments;</li>
+<li>run <code>go test -count=1 ./cmd/foreversafe-website-docs ./test ./test/browser -run 'Test(RewriteLinks|Website)'</code>;</li>
+<li>inspect desktop and mobile widths and keyboard navigation;</li>
+<li>verify UAT, unaudited, unavailable-platform and draft-hosted labels remain accurate;</li>
+<li>confirm no vault controls, passphrases, API credentials or analytics IDs were introduced.</li>
+</ol>
+<p>The website build does not publish anything. Cloudflare Pages preview or production deployment requires separate
+publication authorization and account access; the maintainer runbook defines the release boundary.</p>
+<h2 id="test-selection">Test selection</h2>
+<p>Use the smallest reliable check:</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Area</th>
+<th>Command</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One Go package</td>
+<td><code>go test -count=1 ./internal/vault</code></td>
+</tr>
+<tr>
+<td>Multiple core packages</td>
+<td><code>go test -count=1 ./internal/auth ./internal/authz ./internal/hosted</code></td>
+</tr>
+<tr>
+<td>Static and hosted binaries</td>
+<td><code>make build</code></td>
+</tr>
+<tr>
+<td>All Go and integration tests</td>
+<td><code>make test</code></td>
+</tr>
+<tr>
+<td>Browser bundle and pins</td>
+<td><code>make verify-release</code></td>
+</tr>
+<tr>
+<td>Browser suite</td>
+<td><code>go test -count=1 ./test/browser</code></td>
+</tr>
+<tr>
+<td>Desktop bundle tests</td>
+<td><code>go test -count=1 ./desktop</code></td>
+</tr>
+<tr>
+<td>Hosted verification gate</td>
+<td><code>make hosted-verification</code></td>
+</tr>
+<tr>
+<td>Restore/recovery gate</td>
+<td><code>make recovery-exercise</code></td>
+</tr>
+<tr>
+<td>Container smoke</td>
+<td><code>make hosted-smoke</code></td>
+</tr>
+<tr>
+<td>Release candidate</td>
+<td><code>make release-candidate</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>make test</code> runs the race-enabled repository suite and can take substantially longer. Reserve it for integration
+milestones or user-requested full verification, not every small package change.</p>
+<h2 id="http-and-api-changes">HTTP and API changes</h2>
+<p>Edit the relevant contract under <code>api/*/openapi.yaml</code>, not generated <code>api.gen.go</code>. Run the repository generation
+workflow or package-specific generator indicated by <code>gen-config.yaml</code>, review generated diffs and run API/controller
+tests.</p>
+<p>Start at:</p>
+<ul>
+<li><code>api/vaultapi/openapi.yaml</code>;</li>
+<li><code>api/vaultapi/controller.go</code>;</li>
+<li><code>api/vaultapi/controller_test.go</code>;</li>
+<li><code>api/vaultapi/handler.go</code>.</li>
+</ul>
+<p>For strict JSON/object behavior, run package and hosted-store tests, because HTTP success alone does not prove storage
+or authorization semantics.</p>
+<h2 id="representative-change-and-test-walkthrough">Representative change-and-test walkthrough</h2>
+<p>Example: change browser copy in <code>web/app.js</code>.</p>
+<ol>
+<li>Edit <code>web/app.js</code>.</li>
+<li>Run <code>make web</code>.</li>
+<li>Run <code>make verify-release</code>.</li>
+<li>Run <code>go test -count=1 ./test/browser -run TestApp</code>.</li>
+<li>Start <code>make run</code> and inspect the loopback page and browser console.</li>
+<li>Stop and record a platform limitation if native behavior was not exercised.</li>
+</ol>
+<p>The exact browser test name may vary; use <code>go test -list</code> or inspect adjacent test names before selecting it.</p>
+<p>Example: change hosted object validation:</p>
+<ol>
+<li>Add or update a test in <code>internal/hosted/</code> or <code>api/vaultapi/</code>.</li>
+<li>Run <code>go test -count=1 ./internal/hosted</code> or <code>go test -count=1 ./api/vaultapi</code>.</li>
+<li>Run <code>make hosted-verification</code> only if the change crosses auth, authorization, storage or browser boundaries.</li>
+<li>Update OpenAPI (not published on this site) and <a href="/docs/hosted-api/">Hosted API</a> status when the contract or
+implementation status changes.</li>
+</ol>
+<h2 id="review-expectations">Review expectations</h2>
+<p>Before requesting review:</p>
+<ul>
+<li>keep the change limited to one task or one coherent bug;</li>
+<li>include focused tests for the behavior introduced or fixed;</li>
+<li>run the smallest relevant test and the required integration gate;</li>
+<li>rerun <code>make web</code> and <code>make verify-release</code> for web changes;</li>
+<li>update directly related docs and spec.md (not published on this site);</li>
+<li>do not claim Windows, Linux, Intel-macOS or production signing without native evidence;</li>
+<li>do not claim public publication, hosted production readiness or independent security review;</li>
+<li>remove temporary credentials and test data;</li>
+<li>disclose blocked checks rather than implying they passed.</li>
+</ul>
+<p>Security-sensitive changes require extra review of key handling, ciphertext, authorization, restore state and client
+delivery. Use <a href="/docs/security/">Security and architecture</a>, <a href="/docs/threat-model/">Threat model</a> and
+<a href="/docs/release-security/">Release and update security</a>.</p>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

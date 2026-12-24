@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ForeverSafe is a client-side-encrypted portable vault for passwords, notes and documents.">
+  <title>ForeverSafe — Encrypted vaults, portable by design</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation">
+        <wds-icon name="menu"></wds-icon>
+      </button>
+      <a class="wds-navbar-brand website-brand" href="/" aria-label="ForeverSafe home">
+        <img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">
+        ForeverSafe
+      </a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links">
+        <a href="/product/">Product</a>
+        <a href="/downloads/">Downloads</a>
+        <a href="/docs/">Docs</a>
+        <a href="/security/">Security</a>
+      </div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme">
+        <wds-icon name="settings"></wds-icon>
+      </button>
+    </nav>
+
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/product/" aria-current="page"><wds-icon name="folder" size="15"></wds-icon>Product</a>
+      <a class="wds-sidenav-link" href="/downloads/"><wds-icon name="download" size="15"></wds-icon>Downloads</a>
+      <a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Documentation</a>
+      <a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+
+    <main class="wds-app-main website-main" id="main">
+      <section class="website-hero" aria-labelledby="hero-title">
+        <div class="website-hero-copy">
+          <span class="wds-badge wds-badge--warning">UAT · Not independently audited</span>
+          <h1 id="hero-title">Own the vault.<br>Control the keys.</h1>
+          <p class="website-lede">Encrypted passwords, notes and documents that stay portable, recoverable and under your control.</p>
+          <div class="website-actions">
+            <a class="wds-btn wds-btn--primary" href="/downloads/">Explore downloads</a>
+            <a class="wds-btn wds-btn--secondary" href="/docs/">Read the docs</a>
+          </div>
+        </div>
+        <div class="website-hero-visual" aria-label="ForeverSafe local encryption diagram">
+          <div class="website-vault-card">
+            <div class="website-vault-head">
+              <span class="wds-badge wds-badge--success">Local-first</span>
+              <wds-icon name="file" size="18"></wds-icon>
+            </div>
+            <div class="website-vault-row"><span>Owner key</span><strong>Protected</strong></div>
+            <div class="website-vault-row"><span>Vault file</span><strong>Encrypted</strong></div>
+            <div class="website-vault-row"><span>Recovery circle</span><strong>Optional</strong></div>
+            <div class="website-vault-path">
+              <span>Passphrase</span><span aria-hidden="true">→</span><span>Key file</span><span aria-hidden="true">→</span><span>Vault</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="website-proof-grid" aria-label="Key properties">
+        <article class="wds-card website-feature">
+          <div class="wds-card-header"><span class="wds-card-title">Client-side encryption</span><wds-icon name="file" size="16"></wds-icon></div>
+          <div class="wds-card-body"><p>Cryptographic operations run locally in Go, Wasm or the CLI.</p></div>
+        </article>
+        <article class="wds-card website-feature">
+          <div class="wds-card-header"><span class="wds-card-title">Portable vault files</span><wds-icon name="file" size="16"></wds-icon></div>
+          <div class="wds-card-body"><p>Export an encrypted vault and keep independent owner-key and recovery backups.</p></div>
+        </article>
+        <article class="wds-card website-feature">
+          <div class="wds-card-header"><span class="wds-card-title">Optional recovery</span><wds-icon name="refresh" size="16"></wds-icon></div>
+          <div class="wds-card-body"><p>Use trusted recovery contacts, without entrusting passphrases or private keys to a server.</p></div>
+        </article>
+      </section>
+
+      <section class="website-section">
+        <div class="website-section-heading">
+          <div>
+            <span class="wds-badge wds-badge--brand">Two workflows</span>
+            <h2>Choose ownership and sharing intentionally</h2>
+          </div>
+        </div>
+        <div class="website-choice-grid">
+          <article class="wds-card">
+            <div class="wds-card-header"><span class="wds-card-title">Personal</span><span class="wds-badge wds-badge--success">Runnable UAT</span></div>
+            <div class="wds-card-body website-card-body">
+              <p>Use desktop, browser or CLI vaults with device-local storage and encrypted exports.</p>
+              <ul><li>Owner key and passphrase</li><li>Independent vault backups</li><li>Optional recovery circle</li></ul>
+              <a class="wds-btn wds-btn--secondary wds-btn--sm" href="/docs/">Get started</a>
+            </div>
+          </article>
+          <article class="wds-card">
+            <div class="wds-card-header"><span class="wds-card-title">Hosted evaluation</span><span class="wds-badge wds-badge--warning">Evaluation only</span></div>
+            <div class="wds-card-body website-card-body">
+              <p>Use PostgreSQL-backed opaque objects with identity and compartment authorization boundaries.</p>
+              <ul><li>Client-side decryption</li><li>Account and relationship checks</li><li>Restore fencing and audit work</li></ul>
+              <a class="wds-btn wds-btn--secondary wds-btn--sm" href="/product/">Compare modes</a>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="website-status" aria-label="Product status">
+        <div>
+          <span class="wds-badge wds-badge--warning">UAT status</span>
+          <h2>Be clear about what is verified</h2>
+        </div>
+        <p>ForeverSafe is in user acceptance testing and has not been independently audited. Use test data. Windows,
+          Linux and Intel-macOS desktop support, production signing and hosted production operations require further evidence.</p>
+      </section>
+
+      <footer class="website-footer">
+        <span>ForeverSafe</span>
+        <nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a><a href="/downloads/">Downloads</a></nav>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

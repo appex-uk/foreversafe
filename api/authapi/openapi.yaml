@@ -1,0 +1,92 @@
+openapi: "3.1.0"
+info:
+  title: ForeverSafe Hosted Authentication API
+  version: "1.0"
+paths:
+  /api/v1/auth/sessions:
+    post:
+      operationId: createIdPSessionV1
+      summary: Create a browser session from a verified external IdP assertion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [issuer, subject, authTime]
+              properties:
+                issuer:
+                  type: string
+                  format: uri
+                subject:
+                  type: string
+                authTime:
+                  type: integer
+                  format: int64
+      responses:
+        "201":
+          description: Active session
+        "401":
+          $ref: '../../baseapi/base.openapi.yaml#/components/responses/Unauthorized'
+        "429":
+          $ref: '../../baseapi/base.openapi.yaml#/components/responses/TooManyRequests'
+        "503":
+          $ref: '../../baseapi/base.openapi.yaml#/components/responses/ServiceUnavailable'
+  /api/v1/auth/local/sessions:
+    post:
+      operationId: createLocalSessionV1
+      summary: Create a session for a service-managed local account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accountId, credential]
+              properties:
+                accountId:
+                  type: string
+                  format: uuid
+                credential:
+                  type: string
+                  minLength: 12
+      responses:
+        "201":
+          description: Active session
+        "401":
+          $ref: '../../baseapi/base.openapi.yaml#/components/responses/Unauthorized'
+        "429":
+          $ref: '../../baseapi/base.openapi.yaml#/components/responses/TooManyRequests'
+        "503":
+          $ref: '../../baseapi/base.openapi.yaml#/components/responses/ServiceUnavailable'
+  /api/v1/auth/invitations/{token}/accept:
+    post:
+      operationId: acceptInvitationV1
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 32
+      responses:
+        "201":
+          description: Invitation accepted
+        "401":
+          $ref: '../../baseapi/base.openapi.yaml#/components/responses/Unauthorized'
+  /api/v1/auth/step-up-check:
+    post:
+      operationId: checkStepUpV1
+      responses:
+        "204":
+          description: Recent authentication is sufficient
+        "401":
+          $ref: '../../baseapi/base.openapi.yaml#/components/responses/Unauthorized'
+        "403":
+          $ref: '../../baseapi/base.openapi.yaml#/components/responses/Forbidden'
+  /api/v1/auth/passkeys/options:
+    post:
+      operationId: passkeyOptionsV1
+      responses:
+        "501":
+          $ref: '../../baseapi/base.openapi.yaml#/components/responses/NotImplemented'

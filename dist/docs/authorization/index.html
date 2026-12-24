@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Identity and authorization — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        <p><span class="wds-badge wds-badge--warning">Draft design</span> This document is a design reference, not a production guarantee.</p>
+        <h1 id="hosted-identity-and-authorization-draft-design">Hosted identity and authorization: draft design</h1>
+<p><strong>Status: a design for TASK-048, approved 2026-12-17 (section 11). Nothing here is implemented.</strong> It builds on <a href="/docs/threat-model/#7-phase-3-hosted-deployment-threat-model">threat-model.md section 7</a> and
+the storage protocol in <a href="/docs/format/#12-hosted-storage-and-synchronisation-draft-design-phase-3">format.md section 12</a>.</p>
+<p>Decisions already taken: one organisation per deployment; external IdP (OIDC) and service-managed accounts; the vault
+owner owns the whole vault and administers sharing, and a collaborator manages only their compartment's content (D-1);
+keys stay per compartment and users move or share key files themselves, so the service binds no account to a key
+(D-3); no read-only role in the first release (D-15, TASK-066); names and contents are encrypted and the service sees the
+relationship graph (D-9 default).</p>
+<h2 id="1-three-layers-three-questions">1. Three layers, three questions</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Layer</th>
+<th>Question</th>
+<th>Decided by</th>
+<th>Failure means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Authentication</td>
+<td>Which account is calling?</td>
+<td>IdP assertion or service-managed credential, then a session</td>
+<td>401</td>
+</tr>
+<tr>
+<td>Authorization</td>
+<td>May this account touch this object?</td>
+<td>The relationship store (ReBAC), checked on every request</td>
+<td>404 or 403</td>
+</tr>
+<tr>
+<td>Cryptographic authority</td>
+<td>May this write be accepted as the vault's content?</td>
+<td>A signature by the owner or an authorised key, verified by the service on public fields and again by clients</td>
+<td>422, or rejected by clients</td>
+</tr>
+</tbody>
+</table>
+<p>An account that passes the first two layers but holds no key can fetch ciphertext and metadata and cannot read or
+write content. A key holder whose account is removed is stopped by the second layer on the service, and by nothing
+else against a copy already obtained.</p>
+<h2 id="2-principals-and-roles">2. Principals and roles</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Principal</th>
+<th>Is</th>
+<th>May</th>
+<th>May not</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Account</td>
+<td>A person's identity in the service: internal <code>account_id</code>, a state, and exactly one authentication method</td>
+<td>Sign in, see its own relationships, create vaults within quota</td>
+<td>Act without an active state</td>
+</tr>
+<tr>
+<td>Vault owner</td>
+<td>An account with the <code>owner</code> relationship to a vault, one per vault</td>
+<td>Everything on that vault: root, all records, relationships, history, restore, delete</td>
+<td>Be removed or transferred in the first release (see 3.6)</td>
+</tr>
+<tr>
+<td>Compartment collaborator</td>
+<td>An account with the <code>collaborator</code> relationship to one compartment</td>
+<td>Read the latest version of that record and append signed events to it</td>
+<td>See other records or the root, see other collaborators' accounts, read history, share onward, change relationships</td>
+</tr>
+<tr>
+<td>Organisation administrator</td>
+<td>An account with the org <code>admin</code> role</td>
+<td>Provision, suspend and deprovision accounts; set quotas, retention and authentication policy; suspend a vault; read the audited offboarding view (4.4)</td>
+<td>Read or write any object, create or edit relationships on a vault, grant themselves access</td>
+</tr>
+<tr>
+<td>Security auditor <em>(optional)</em></td>
+<td>An account with the org <code>auditor</code> role</td>
+<td>Read the service's audit log</td>
+<td>Anything else</td>
+</tr>
+<tr>
+<td>Service operator</td>
+<td>Infrastructure staff, no application role</td>
+<td>Nothing through the API</td>
+<td>Content, keys; their database and host access is analysed as HT-40</td>
+</tr>
+<tr>
+<td>Anonymous</td>
+<td>No session</td>
+<td>Sign-in and health endpoints</td>
+<td>Anything else</td>
+</tr>
+</tbody>
+</table>
+<p>Collaborator is the word used here for what the vault format calls a recipient; &quot;tenant&quot; is not used because this is a
+single-organisation deployment.</p>
+<h2 id="3-identity-lifecycle">3. Identity lifecycle</h2>
+<h3 id="31-account-record">3.1 Account record</h3>
+<pre><code>account_id        random UUID, immutable, the only key used for authorization and relationships
+state             invited | active | suspended | deprovisioned
+auth_method       idp(issuer, subject)  |  local(credential)
+display_name, email   attributes only; never used for authorization or linking
+created_at, state_changed_at, last_auth_at
+</code></pre>
+<p>For an IdP account the identity is the pair <strong>(issuer, subject)</strong>, never the email, username or any display claim.</p>
+<h3 id="32-states">3.2 States</h3>
+<pre><code>          invite accepted               admin suspends
+ invited ---------------&gt; active &lt;---------------------&gt; suspended
+    |                        |                               |
+    | invite expires         | admin deprovisions            | admin deprovisions
+    v                        v                               v
+ (removed)             deprovisioned  &lt;----------------------+
+                         (terminal; identity never reused)
+</code></pre>
+<ul>
+<li>Only <code>active</code> accounts pass authorization. Any other state is denied on the next request, whatever the token says.</li>
+<li><code>deprovisioned</code> is terminal. Its <code>account_id</code> and (issuer, subject) are never reassigned.</li>
+</ul>
+<h3 id="33-provisioning-d-8">3.3 Provisioning (D-8)</h3>
+<ul>
+<li><strong>No self-registration and no just-in-time creation.</strong> An administrator creates an account in <code>invited</code> state, or a
+SCIM or similar feed does in a later release. The invitation is a one-time token bound to that account, valid seven days.</li>
+<li><strong>IdP accounts.</strong> On first sign-in with the invitation, the verified (issuer, subject) is bound to the account.
+Afterwards only that pair signs in. A token from an unknown pair, or with the right email and a different subject,
+is rejected (A-13, A-14).</li>
+<li><strong>Local (service-managed) accounts.</strong> The invitation sets a credential. A passkey or WebAuthn credential is
+preferred; a password is allowed only with a reviewed memory-hard hash and mandatory MFA (TOTP or WebAuthn).
+Throttling, lockout and breached-password checks are part of TASK-052.</li>
+<li><strong>One authentication method per account</strong>, and no linking of a local account to an IdP identity by email or by any
+attribute. Moving an account between methods is an administrator action that issues a new invitation (HT-11).</li>
+</ul>
+<h3 id="34-sessions-and-tokens">3.4 Sessions and tokens</h3>
+<ul>
+<li>Browser: server-side session with a short idle timeout and an absolute lifetime. Desktop: OAuth with an access token of
+at most ten minutes and rotating refresh tokens.</li>
+<li>A token only authenticates. <strong>Authorization is evaluated on every request</strong>, including the account's state, so a
+suspension or deprovisioning takes effect on the next request and not when a token expires.</li>
+<li>Suspension and deprovisioning also revoke sessions and refresh tokens at once.</li>
+<li>For an IdP account the service requires a recent <code>auth_time</code> (or the equivalent) for sensitive actions (3.5).</li>
+</ul>
+<h3 id="35-step-up-authentication">3.5 Step-up authentication</h3>
+<p>Creating or removing a collaborator relationship, deleting a vault or compartment, and restoring an old version
+require authentication within the last five minutes, with MFA for local accounts and a <code>max_age</code> re-authentication for
+IdP accounts. Without it the service answers 401 with a step-up indication (A-20). This limits what a stolen session
+can do (HT-8); it does not stop an attacker who holds the user's second factor. Deleting a record, pruning history and
+any commit that deletes an object also need it; the exact list per operation is in
+<a href="/docs/hosted-api/#3-operations-and-who-may-call-them">hosted-api.md section 3</a>. An owner-key replacement does not rely on a
+session at all: the service holds it for a delay and only a signature from the current owner key can cancel it
+(<a href="/docs/hosted-api/#85-owner-key-replacement-d-23">hosted-api.md 8.5</a>), because a session alone cannot prove key possession.</p>
+<h3 id="36-deprovisioning-and-offboarding">3.6 Deprovisioning and offboarding</h3>
+<p>When an administrator suspends or deprovisions an account the service, in one transaction:</p>
+<ol>
+<li>Sets the state and revokes all sessions.</li>
+<li>For every compartment where the account is a collaborator: marks the relationship inactive and the compartment
+<code>rotation_pending</code>, and notifies the vault owner, because that person held a key (format.md 12.6, D-14).</li>
+<li>For every vault the account owns: marks the vault <code>orphaned</code>, keeps its data for the retention period, and <strong>requires
+the administrator to acknowledge</strong>, per vault, that nobody can administer or recover it through the service
+(D-5). The administrator is shown the list before confirming.</li>
+</ol>
+<p>There is no ownership transfer in the first release: the owner key is a person's key file. If the organisation needs
+a vault to outlive its owner, it must plan that before creating the vault, for example with a recovery circle (IG-11).
+Transfer is listed in section 12.</p>
+<h3 id="37-credential-and-mfa-reset">3.7 Credential and MFA reset</h3>
+<p>An administrator can reset a local credential or MFA factor for an account. A reset restores service access only and
+<strong>never touches any key</strong>: key files are not held by the service. Every reset is audited, notifies the account, and
+requires the account to re-authenticate and pass step-up before any sensitive action for 24 hours (HT-13).</p>
+<h2 id="4-authorization-model">4. Authorization model</h2>
+<h3 id="41-types-relations-and-permissions">4.1 Types, relations and permissions</h3>
+<p>A fixed schema (versioned, in configuration) of three object types and two relations. Written in a Zanzibar-style
+notation:</p>
+<pre><code>type account
+type vault
+  relation owner:         account        # exactly one
+type compartment
+  relation vault:         vault          # the parent, set at creation
+  relation collaborator:  account        # zero or more
+
+permission root.read, root.commit, vault.delete, vault.history,
+           relationship.manage, record.create, record.delete,
+           record.restore, record.history              = vault.owner
+permission record.read, record.append                  = vault.owner  OR  compartment.collaborator
+</code></pre>
+<p>Rules of the model:</p>
+<ul>
+<li><strong>The owner reaches every compartment of their vault through the <code>vault</code> relation.</strong> That mirrors Phase 2: the
+owner can open all records.</li>
+<li><strong>No groups, no nested usersets, no inheritance beyond that one edge, no delegation, no onward sharing.</strong> Because the
+schema has no recursion, evaluation is at most two lookups and cannot loop (HT-15).</li>
+<li><strong>Deny overrides allow, and only account and vault state deny.</strong> An account that is not <code>active</code> or a vault that is
+<code>suspended</code> is denied everything.</li>
+<li><strong>Roles do not substitute for relationships.</strong> The org <code>admin</code> and <code>auditor</code> roles grant no object permission.</li>
+<li>A collaborator can read <strong>only the latest version</strong> of a record. Older versions are owner-only: a newly enrolled key
+could otherwise decrypt earlier versions sealed under the same DEK (format.md 12.6).</li>
+<li>Write permission is necessary but not sufficient. <code>record.append</code> also needs a valid signature by an authorised key,
+checked on public fields (format.md 12.6). A rogue relationship edge without a key cannot write.</li>
+</ul>
+<h3 id="42-relationship-store">4.2 Relationship store</h3>
+<p>Relationships are tuples <code>(object, relation, subject)</code> with a creator, a time and an <code>active</code> flag. They live in the
+<strong>same transactional store as the object versions</strong> (D-17), so a permission check and the write it protects
+see one consistent state. An external ReBAC engine is deferred until groups or delegation are needed; the schema above
+is written so it can be exported to one.</p>
+<p>Relationship changes are made only through the API by the vault owner (step-up required), never by administrators. Every
+change is logged with the actor, object, subject and time, and the affected account is notified.</p>
+<h3 id="43-consistency-and-revocation-rules">4.3 Consistency and revocation rules</h3>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Rule</th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>A write takes a shared lock on the relationship it relies on, and a revocation takes an exclusive lock, in one store. A revocation that commits first makes any later-committing write fail; a read already in flight may complete. This removes the &quot;new enemy&quot; ordering problem (HT-16).</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>No allow decision is cached beyond one request.</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>If the relationship store or the account lookup is unavailable or errors, the answer is 503. There is no fallback to allow (HT-17).</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>Removing a collaborator relationship denies service access at once and marks the compartment <code>rotation_pending</code>. The owner client is prompted to retire the keys that person held. Until a record with a higher <code>policy_generation</code> is committed the flag stays. Writes are accepted and flagged, the owner is notified, and writes block after an operator-set limit (D-14).</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>Removing a relationship does not revoke any key and cannot undo anything already copied (HT-20).</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>The owner relationship cannot be removed or reassigned in the first release (A-19).</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>Deleting a compartment or vault is owner-only, soft first, with retention before hard deletion.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="44-what-each-role-can-see">4.4 What each role can see</h3>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Role</th>
+<th>Sees</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Owner</td>
+<td>Their vaults, the relationships on their compartments with each collaborator's display name, version history, each record's service-side status (<code>rotation_pending</code>)</td>
+</tr>
+<tr>
+<td>Collaborator</td>
+<td>The list of compartments they may access (ids and vault ids), the latest version of each. Not the other collaborators' accounts, not the root, not other records</td>
+</tr>
+<tr>
+<td>Administrator</td>
+<td>Accounts, states, quotas, usage. For an account being suspended or deprovisioned only, a read-only offboarding view of that account's relationships (owned vaults, collaborations). Each such read is audited and needs a stated reason (D-18). Never object contents</td>
+</tr>
+<tr>
+<td>Auditor</td>
+<td>The service audit log</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>To share, the owner looks an account up by <strong>exact email or handle</strong>. There is no directory listing, results show
+only the display name, and lookups are rate limited, so the account list is not enumerable by users (HT-5).</li>
+<li>Accounts without a relationship to an object get <strong>404</strong> for it, not 403, so its existence is not revealed (A-2).
+403 is used only when the account has a relationship but lacks the permission.</li>
+</ul>
+<h2 id="5-access-control-matrix">5. Access-control matrix</h2>
+<p><code>R</code> read, <code>W</code> write or commit, <code>D</code> delete, <code>M</code> manage relationships. A dash means denied. Every cell is also subject to
+the account being <code>active</code>, the vault not being <code>suspended</code>, and the checks in 4.3.</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Object and action</th>
+<th>Anonymous</th>
+<th>Account, no relationship</th>
+<th>Collaborator</th>
+<th>Owner</th>
+<th>Org admin</th>
+<th>Auditor</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Create a vault</td>
+<td>-</td>
+<td>allowed within quota (D-19)</td>
+<td>allowed</td>
+<td>allowed</td>
+<td>allowed</td>
+<td>allowed</td>
+</tr>
+<tr>
+<td><code>root</code> read and commit</td>
+<td>-</td>
+<td>404</td>
+<td>404</td>
+<td>R, W</td>
+<td>404</td>
+<td>404</td>
+</tr>
+<tr>
+<td><code>record</code> read latest</td>
+<td>-</td>
+<td>404</td>
+<td>R</td>
+<td>R</td>
+<td>404</td>
+<td>404</td>
+</tr>
+<tr>
+<td><code>record</code> append</td>
+<td>-</td>
+<td>404</td>
+<td>W, only with a valid key signature</td>
+<td>W</td>
+<td>404</td>
+<td>404</td>
+</tr>
+<tr>
+<td><code>record</code> history and old versions</td>
+<td>-</td>
+<td>404</td>
+<td>403</td>
+<td>R</td>
+<td>404</td>
+<td>404</td>
+</tr>
+<tr>
+<td><code>record</code> restore, create, delete</td>
+<td>-</td>
+<td>404</td>
+<td>403</td>
+<td>W, D</td>
+<td>404</td>
+<td>404</td>
+</tr>
+<tr>
+<td>Relationships on a compartment</td>
+<td>-</td>
+<td>404</td>
+<td>403</td>
+<td>M with step-up</td>
+<td>404</td>
+<td>404</td>
+</tr>
+<tr>
+<td>Delete a vault</td>
+<td>-</td>
+<td>404</td>
+<td>404</td>
+<td>D with step-up, soft</td>
+<td>404</td>
+<td>404</td>
+</tr>
+<tr>
+<td>Suspend a vault</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>allowed, audited</td>
+<td>-</td>
+</tr>
+<tr>
+<td>Account state, quotas, retention, MFA policy</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>allowed</td>
+<td>-</td>
+</tr>
+<tr>
+<td>Reset a credential or MFA</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>allowed, audited</td>
+<td>-</td>
+</tr>
+<tr>
+<td>Offboarding view of an account</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>allowed with reason</td>
+<td>-</td>
+</tr>
+<tr>
+<td>Service audit log</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>R</td>
+</tr>
+</tbody>
+</table>
+<h2 id="6-authentication-to-key-binding">6. Authentication-to-key binding</h2>
+<p><strong>By decision (D-3) the service binds no account to any key.</strong> There is no device registry and no key directory. The
+service knows &quot;account X may write compartment R&quot;. The vault knows &quot;key K (fingerprint, name) is a slot of R&quot;. Nothing
+asserts that X holds K. Consequences, stated so they are not rediscovered:</p>
+<ul>
+<li>Sharing is two owner actions in one flow: add the relationship for the account, and enrol the key (format.md 12.4). The
+UI asks the owner for both and warns that they are independent.</li>
+<li>A shared or copied key file works for anyone who also has a relationship. Without a relationship its holder is stopped by
+the service (not by the cryptography).</li>
+<li>Attribution joins two records: the signed event names the <strong>key</strong>, the service log names the <strong>account</strong> that
+submitted the write (IG-12, format.md P-15). Neither is proof of a person.</li>
+<li>When a relationship is removed, the owner picks which keys to retire; key names such as <code>alice-laptop</code> are what make
+that choice possible. If the owner is unsure, retiring every key but their own is available.</li>
+<li>Account takeover gives an attacker the account's relationships, so they can fetch ciphertext and metadata. Without a key
+they cannot read content or write (HG-6, HT-8). The residual risk is a hurried owner enrolling a key the attacker
+supplies (HT-9), which is a verification problem handled in TASK-049.</li>
+</ul>
+<h2 id="7-hosted-authentication-http-boundary">7. Hosted authentication HTTP boundary</h2>
+<p>The hosted authentication implementation in <code>internal/auth</code> exposes IdP, local-password and invitation session entry
+points. IdP sign-in accepts only an issuer/subject pair already bound to an active account; email and display-name
+claims are never identity. Local passwords use Argon2id and are subject to a five-failure, fifteen-minute lockout.</p>
+<p>Browser sessions use <code>__Host-fs_session</code> and a separate <code>Csrf-Token</code> header. Unsafe requests require both. A sensitive
+action needs authentication within five minutes and returns <code>WWW-Authenticate: error=&quot;insufficient_user_authentication&quot;, max_age=&quot;300&quot;, code=&quot;step_up_required&quot;</code> otherwise.</p>
+<p>Accounts and sessions may be persisted to two mode-<code>0600</code> JSON snapshots. Authentication state is loaded at startup;
+session and account changes are atomically renamed to their snapshot. This is a single-organisation implementation
+boundary, not a production database or key-management system.</p>
+<p>Passkeys/WebAuthn are explicitly unavailable in the first HTTP implementation. Their endpoint returns <code>501 passkey_unavailable</code>; local accounts still require MFA and are not permitted to disable it. A future implementation
+must use verified attestation, challenge replay protection and cryptographic credential verification, not a shared
+password or bearer token as a passkey substitute.</p>
+<h2 id="8-failure-behaviour">8. Failure behaviour</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Situation</th>
+<th>Behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No or invalid session</td>
+<td>401</td>
+</tr>
+<tr>
+<td>Valid session, account not <code>active</code></td>
+<td>401, session revoked</td>
+</tr>
+<tr>
+<td>No relationship to the object</td>
+<td>404</td>
+</tr>
+<tr>
+<td>Relationship exists, permission lacking</td>
+<td>403</td>
+</tr>
+<tr>
+<td>Sensitive action without step-up</td>
+<td>401 with a step-up indication</td>
+</tr>
+<tr>
+<td>Relationship store or account lookup unavailable</td>
+<td>503, never allow</td>
+</tr>
+<tr>
+<td>Version conflict</td>
+<td>409 (format.md 12.6)</td>
+</tr>
+<tr>
+<td>Body fails the public-field checks</td>
+<td>422 (format.md 12.6)</td>
+</tr>
+<tr>
+<td>Quota or rate limit</td>
+<td>429</td>
+</tr>
+</tbody>
+</table>
+<h2 id="9-audit-events-the-service-must-record">9. Audit events the service must record</h2>
+<p>Authentication success and failure; session creation and revocation; step-up; account creation, invitation, state
+changes and deprovisioning acknowledgements; credential and MFA resets; relationship create, remove and denied attempts;
+every administrator offboarding read with its reason; vault and compartment suspend and delete; each accepted object
+write with account, object, version and body hash; each rejected write with its reason. Events never contain item
+data, names, tokens, keys or request bodies (HT-41). Retention and access follow D-10 and TASK-061.</p>
+<h2 id="10-escalation-paths-checked">10. Escalation paths checked</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Path</th>
+<th>Why it fails</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Collaborator makes themselves owner or adds a collaborator</td>
+<td>The API exposes no such operation, and <code>relationship.manage</code> needs <code>vault.owner</code></td>
+</tr>
+<tr>
+<td>Administrator grants themselves access</td>
+<td>Administrators cannot write relationships; a direct database edit gives ciphertext only, and the service needs a key signature to accept a write</td>
+</tr>
+<tr>
+<td>Collaborator reaches a record of another vault by guessing ids</td>
+<td>Objects are addressed by (vault id, compartment id) and checked as a pair (A-16); no relationship gives 404</td>
+</tr>
+<tr>
+<td>A removed account with a valid token</td>
+<td>Authorization is per request, so the next call fails (A-9, A-11)</td>
+</tr>
+<tr>
+<td>Relationship cycles or inheritance chains</td>
+<td>The schema has no recursion</td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-walk-through-cases">11. Walk-through cases</h2>
+<p>Each case states the expected result. TASK-053 and TASK-052 implement them as tests.</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Case</th>
+<th>Expected</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A-1</td>
+<td>Any object request with no session</td>
+<td>401</td>
+</tr>
+<tr>
+<td>A-2</td>
+<td>An active account with no relationship reads or writes a record</td>
+<td>404 in both cases</td>
+</tr>
+<tr>
+<td>A-3</td>
+<td>A collaborator reads their record, then asks for an older version</td>
+<td>200 for the latest, 403 for history</td>
+</tr>
+<tr>
+<td>A-4</td>
+<td>A collaborator appends a valid event, then one signed as the owner, then writes to a different record</td>
+<td>200, then 422, then 404</td>
+</tr>
+<tr>
+<td>A-5</td>
+<td>A collaborator tries to add another collaborator</td>
+<td>403</td>
+</tr>
+<tr>
+<td>A-6</td>
+<td>The owner of vault V requests the root of vault W</td>
+<td>404</td>
+</tr>
+<tr>
+<td>A-7</td>
+<td>An administrator requests a root or record, tries to add a relationship, then suspends an account</td>
+<td>404, 403, then the account's next request is 401</td>
+</tr>
+<tr>
+<td>A-8</td>
+<td>A relationship is inserted directly in the database for an administrator's account</td>
+<td>The account can fetch ciphertext; a write is rejected for lack of an authorised key; the tuple change appears in the audit and reconciliation reports it</td>
+</tr>
+<tr>
+<td>A-9</td>
+<td>A write is in flight while the owner removes that collaborator</td>
+<td>Whichever commits first decides; if the removal commits first the write fails; a read already in flight completes</td>
+</tr>
+<tr>
+<td>A-10</td>
+<td>The relationship store is down</td>
+<td>503 for every object request; no allow</td>
+</tr>
+<tr>
+<td>A-11</td>
+<td>A deprovisioned collaborator presents a valid refresh token</td>
+<td>401; their compartments are marked <code>rotation_pending</code> and the owners notified</td>
+</tr>
+<tr>
+<td>A-12</td>
+<td>An owner is deprovisioned</td>
+<td>The administrator must acknowledge each orphaned vault; the vault is retained; collaborators' writes continue and are flagged</td>
+</tr>
+<tr>
+<td>A-13</td>
+<td>An IdP token has the email of an existing local account</td>
+<td>Rejected: no account matches (issuer, subject) and there is no linking by email</td>
+</tr>
+<tr>
+<td>A-14</td>
+<td>An IdP reuses a subject for a different person</td>
+<td>Rejected unless an administrator re-binds the account; deprovisioned subjects are never reassigned</td>
+</tr>
+<tr>
+<td>A-15</td>
+<td>An invitation token is used twice or after expiry</td>
+<td>Rejected</td>
+</tr>
+<tr>
+<td>A-16</td>
+<td>A collaborator on vault V requests their compartment's id under vault W</td>
+<td>404</td>
+</tr>
+<tr>
+<td>A-17</td>
+<td>A removed collaborator gives their key file to an accomplice who has a relationship</td>
+<td>The accomplice can write; attribution shows the key name and the accomplice's account. Documented residual (D-3)</td>
+</tr>
+<tr>
+<td>A-18</td>
+<td>A collaborator adds themselves to another compartment</td>
+<td>No operation exists; 404 or 403</td>
+</tr>
+<tr>
+<td>A-19</td>
+<td>An owner tries to remove or reassign their own owner relationship</td>
+<td>Rejected</td>
+</tr>
+<tr>
+<td>A-20</td>
+<td>Relationship removal without recent authentication</td>
+<td>401 with step-up</td>
+</tr>
+<tr>
+<td>A-21</td>
+<td>An account tries to find other accounts by listing or by many lookups</td>
+<td>No listing; exact match only; rate limited with 429</td>
+</tr>
+</tbody>
+</table>
+<h2 id="12-decisions">12. Decisions</h2>
+<p>Approved 2026-12-17:</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Decision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D-8</td>
+<td>Identity policy as in 3.3 to 3.7: administrator provisioning with no self-registration or just-in-time creation; one authentication method per account and no linking by email; MFA mandatory for local accounts with passkeys preferred; credential and MFA resets never touch keys; session lifetimes and step-up as written.</td>
+</tr>
+<tr>
+<td>D-17</td>
+<td>Scope of the model: the relationship store sits in the same transactional store as the objects; no groups, nesting, delegation, onward sharing or ownership transfer in the first release.</td>
+</tr>
+<tr>
+<td>D-18</td>
+<td>Administrator visibility: an audited, reasoned, read-only view of one account's relationships during offboarding, and nothing broader.</td>
+</tr>
+<tr>
+<td>D-19</td>
+<td>Any active account within quota may create vaults; an administrator can restrict this later.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="13-out-of-scope-for-the-first-release">13. Out of scope for the first release</h2>
+<p>Groups and nested membership; delegated or onward sharing; ownership transfer and an organisation-held owner role; a
+read-only collaborator (TASK-066); service accounts and API keys (they would need keys); multi-organisation tenancy
+(this design has one organisation per deployment and would need an organisation boundary in every tuple); SCIM
+provisioning; an external ReBAC engine.</p>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

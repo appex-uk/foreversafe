@@ -1,0 +1,1099 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Threat model — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        
+        <h1 id="foreversafe-threat-model-version-1">ForeverSafe threat model, version 1</h1>
+<p>Scope: the MVP in phase-1-mvp.md (not published on this site): CLI, browser Wasm client, local static server, <code>.fsv</code> files in IndexedDB or
+on disk. Formats are in <a href="/docs/format/">format.md</a>. The software is <strong>not audited</strong>. Sections 1 to 6 cover local-only use;
+<a href="#7-phase-3-hosted-deployment-threat-model">section 7</a> adds the planned hosted deployment.</p>
+<h2 id="1-model">1. Model</h2>
+<p><strong>Assets</strong>: vault contents (secrets, notes, documents); the vault secret <code>S</code>; the owner key file; contacts' key files
+and shares; audit integrity; availability of recovery.</p>
+<p><strong>Roles</strong>: the <em>owner</em> holds the owner key file and does everything day to day. <em>Contacts</em> each hold one share as a
+backup. The <em>static server</em> only delivers the web app. Whoever collects <code>k</code> shares is a <em>recoverer</em>.</p>
+<p><strong>Trust model</strong>: one owner key file plus its passphrase opens the vault. The vault file alone opens nothing. Any
+<code>k</code> contacts together with the file also open it. One contact alone opens nothing.</p>
+<p><strong>Assumptions</strong>: the owner's device is not compromised while the vault is open; the passphrase is strong; the
+platform RNG works; client clocks are roughly synchronised; ML-KEM-768, ML-DSA-65, SHA-256, HKDF, Argon2id and
+XChaCha20/ChaCha20-Poly1305 are sound; the owner establishes trust with each contact out of band.</p>
+<p><strong>Non-goals</strong>: a compromised endpoint (malware, keyloggers, malicious browser extensions); coercion; hiding that a
+vault exists; plausible deniability; protection after the owner key file, passphrase and <code>k</code> contacts are all gone.</p>
+<h2 id="2-guaranteed-properties">2. Guaranteed properties</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Property</th>
+<th>Holds against</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>G-1</td>
+<td>Confidentiality of contents</td>
+<td>anyone with only the file, including future quantum computers</td>
+</tr>
+<tr>
+<td>G-2</td>
+<td><code>k-1</code> shares reveal nothing about <code>S</code></td>
+<td>information-theoretic (Shamir)</td>
+</tr>
+<tr>
+<td>G-3</td>
+<td>Detection of any modified content, wrapped share or audit event</td>
+<td>holder of the file without keys</td>
+</tr>
+<tr>
+<td>G-4</td>
+<td>Shares cannot be replayed across vaults, share sets or slots</td>
+<td>anyone</td>
+</tr>
+<tr>
+<td>G-5</td>
+<td>The server never receives <code>S</code>, keys, plaintext or shares</td>
+<td>static server</td>
+</tr>
+<tr>
+<td>G-6</td>
+<td>Recovery without the owner key, the server or the network</td>
+<td>needs the file and <code>k</code> cooperating contacts</td>
+</tr>
+</tbody>
+</table>
+<h2 id="3-threats">3. Threats</h2>
+<p>Outcome key: <strong>Prevented</strong>, <strong>Detected</strong>, <strong>Mitigated</strong> (reduced, not removed), <strong>Accepted</strong> (documented residual).</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Threat</th>
+<th>Outcome</th>
+<th>Notes and mitigation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>T-1</td>
+<td>Compromised or malicious static server ships altered JS or Wasm</td>
+<td><strong>Mitigated</strong></td>
+<td>The main weakness of any browser client: delivered code sees plaintext. The server binds to loopback and refuses anything else without <code>-allow-remote</code>, rejects foreign <code>Host</code> headers (DNS rebinding), is read-only and confined to its content root, and sends a strict CSP (no inline script, no <code>eval</code>, same-origin only) on every response; it logs a SHA-256 manifest of everything it serves (<a href="/docs/server/">server.md</a>). The page pins what it loads (<a href="/docs/server/#page-integrity">server.md</a>): subresource integrity on every script, module and stylesheet, and SHA-256 pins that stop the Worker from running an altered <code>foreversafe.wasm</code>, <code>worker.js</code> or <code>wasm_exec.js</code>; a mismatch is shown on the page and nothing runs. The pins live in <code>index.html</code>, so they detect a mixed or tampered bundle and let a release be verified against a published hash, but a server that also rewrites <code>index.html</code> still defeats them. Also needed: published reproducible builds; the CLI is the high-assurance path. Hosted deployments (later) need signed releases.</td>
+</tr>
+<tr>
+<td>T-2</td>
+<td>Network observer</td>
+<td><strong>Prevented</strong> (MVP)</td>
+<td>No application traffic beyond static assets. Remote hosting must use TLS.</td>
+</tr>
+<tr>
+<td>T-3</td>
+<td>Thief of the vault file only</td>
+<td><strong>Prevented</strong></td>
+<td>Contents and <code>S</code> are encrypted. Visible metadata: <code>k</code>, <code>n</code>, <code>share_set</code>, owner public keys, share fingerprints, approximate size (4 KiB buckets), event count and types, timestamps. Contact names and public keys are encrypted. Harvest-now-decrypt-later is covered by ML-KEM-768 and 256-bit symmetric keys.</td>
+</tr>
+<tr>
+<td>T-4</td>
+<td>Thief of file and key file, without the passphrase</td>
+<td><strong>Mitigated</strong></td>
+<td>Offline brute force of the passphrase against Argon2id (64 MiB, t=3 by default). Security equals passphrase strength. The browser keeps the key file only if the user opts in per vault after a warning, and can download or forget it at any time. Strong passphrase guidance in UX; parameters can be raised.</td>
+</tr>
+<tr>
+<td>T-5</td>
+<td>Thief of key file and passphrase</td>
+<td><strong>Accepted</strong></td>
+<td>Full access to that vault. Re-key by re-creating the vault and rotating the stored secrets.</td>
+</tr>
+<tr>
+<td>T-6</td>
+<td>Owner loses the key file or its passphrase</td>
+<td><strong>Mitigated only with recovery configured</strong></td>
+<td>Recover through <code>k</code> contacts using the vault file (G-6). Without configured recovery contacts, or if the vault file or too many shares are also lost, the data is lost permanently.</td>
+</tr>
+<tr>
+<td>T-7</td>
+<td>One malicious or compromised contact</td>
+<td><strong>Prevented</strong></td>
+<td>One share reveals nothing (G-2).</td>
+</tr>
+<tr>
+<td>T-8</td>
+<td><code>k</code> colluding or compromised contacts, plus the file</td>
+<td><strong>Accepted / mitigated after rotation</strong></td>
+<td>Full compromise for the old secret if at least <code>k</code> old contacts have the old file and shares. Re-splitting does <strong>not</strong> revoke old shares. The owner can use <code>rotate</code> to replace <code>S</code>, reseal content and reissue fresh shares under a new share set to all contacts except those named for removal; old shares no longer open the new file. Old vault files and anything copied from them remain exposed, so rotation is not a purge of backups.</td>
+</tr>
+<tr>
+<td>T-9</td>
+<td>A contact returns a wrong or tampered share</td>
+<td><strong>Mitigated</strong></td>
+<td>The content AEAD fails, so a bad set fails safely. The bad share is not identified (no per-share integrity in v1), but the recoverer tries every <code>k</code>-subset of the usable shares, so recovery succeeds whenever <code>k</code> good shares are among them. With exactly <code>k</code> returns one bad contact still blocks recovery until another contact answers.</td>
+</tr>
+<tr>
+<td>T-10</td>
+<td>Impersonator asks contacts to release shares to the attacker's recovery key</td>
+<td><strong>Mitigated</strong></td>
+<td>Needs <code>k</code> contacts to comply. <code>release-share</code> shows the vault id, the contact's slot, <code>k</code>/<code>n</code>, the share set and the request fingerprint and asks for an explicit <code>yes</code>; contacts compare the fingerprint with the requester out of band. Requests are unauthenticated until the AKE is designed. A contact also refuses a vault file whose audit chain does not verify.</td>
+</tr>
+<tr>
+<td>T-11</td>
+<td>Public-key substitution when a contact is enrolled</td>
+<td><strong>Mitigated</strong></td>
+<td>The owner verifies the contact key fingerprint out of band. A substituted key gives the attacker one share only; the real contact holds none. Authenticated enrolment is future work.</td>
+</tr>
+<tr>
+<td>T-12</td>
+<td>Tampering with the file by someone without keys</td>
+<td><strong>Detected</strong></td>
+<td>Content AEAD, per-share HPKE binding and signed audit chain. A tampered wrapped share causes a recovery failure (T-9), not a leak.</td>
+</tr>
+<tr>
+<td>T-13</td>
+<td>Rollback to an older, valid copy of the file</td>
+<td><strong>Accepted</strong></td>
+<td>Not detectable from the file alone: an old file with matching content is internally consistent. The browser client remembers the highest <code>seq</code> and head hash per vault (surviving deletion of the vault) and refuses a rollback or fork unless the user insists; the CLI does the same per machine: every command that reads a vault compares it with <code>heads.json</code> in the user config directory (or <code>$FOREVERSAFE_STATE</code>) and refuses an older or diverging copy unless <code>-accept-rollback</code> is given, after which that copy is the reference. A machine that has never seen the vault cannot know (first use trusts what it is shown), and a person who copies the vault and the state file together defeats it. Closed properly by external timestamping in phase 2.</td>
+</tr>
+<tr>
+<td>T-14</td>
+<td>Wholesale replacement of the vault by an attacker-built file</td>
+<td><strong>Mitigated</strong></td>
+<td>It will not open with the owner's key (<code>owner.kem_public</code> check). A replacement is only dangerous if the owner is tricked into storing secrets in it. Compare <code>vault_id</code> after import.</td>
+</tr>
+<tr>
+<td>T-15</td>
+<td>Forged or edited audit history</td>
+<td><strong>Detected</strong></td>
+<td>Needs the owner's ML-DSA private key. Without an external timestamp, times are client-supplied. <code>owner_replaced</code> events are verifiable only by an <code>S</code> holder.</td>
+</tr>
+<tr>
+<td>T-16</td>
+<td>Browser storage eviction or clearing</td>
+<td><strong>Mitigated</strong></td>
+<td>Persistent storage requested; a backup export is prompted after every change.</td>
+</tr>
+<tr>
+<td>T-17</td>
+<td>XSS, malicious extension or malware on an unlocked device</td>
+<td><strong>Accepted</strong> (non-goal)</td>
+<td>Strict CSP, no third-party code, an auto-lock timeout and best-effort zeroisation reduce the window only.</td>
+</tr>
+<tr>
+<td>T-18</td>
+<td>Secrets lingering in memory</td>
+<td><strong>Accepted</strong></td>
+<td>Go gives no guaranteed zeroisation (GC copies, Wasm linear memory). Best effort; keys held only while unlocked.</td>
+</tr>
+<tr>
+<td>T-19</td>
+<td>Weak randomness</td>
+<td><strong>Mitigated</strong></td>
+<td><code>crypto/rand</code> only. Random 192-bit XChaCha nonces and fresh HPKE encapsulations. The RNG is injectable only in tests.</td>
+</tr>
+<tr>
+<td>T-20</td>
+<td>Side channels in the Shamir implementation</td>
+<td><strong>Mitigated</strong></td>
+<td>GF(2^8) multiplication is branch-free and table-free. Wasm gives limited timing resolution. The code is hand-written and unreviewed.</td>
+</tr>
+<tr>
+<td>T-21</td>
+<td>Passphrase encoding differences across platforms</td>
+<td><strong>Accepted</strong></td>
+<td>No Unicode normalisation in v1, so the same text typed on two systems may differ. Document and test; consider normalisation in a later version.</td>
+</tr>
+<tr>
+<td>T-22</td>
+<td>Metadata and traffic analysis of a stored file</td>
+<td><strong>Accepted</strong></td>
+<td>Event count and types and size buckets leak activity patterns.</td>
+</tr>
+<tr>
+<td>T-23</td>
+<td>Malformed or hostile input to parsers</td>
+<td><strong>Mitigated</strong></td>
+<td>Strict parsing, size limits, no unknown fields, fuzz tests (TASK-009).</td>
+</tr>
+<tr>
+<td>T-24</td>
+<td>Share replay across vaults, sets or slots</td>
+<td><strong>Prevented</strong></td>
+<td>HPKE <code>info</code> binds vault, set, index and policy.</td>
+</tr>
+<tr>
+<td>T-25</td>
+<td>Downgrade of key-file KDF parameters</td>
+<td><strong>Prevented</strong></td>
+<td>Parameters are in the AAD and have enforced floors.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="4-required-mitigations-that-drive-implementation-tasks">4. Required mitigations that drive implementation tasks</h2>
+<ul>
+<li>TASK-002: HPKE binding tests (T-24), KDF floors (T-25), distinct errors for wrong or tampered shares (T-9),
+<code>js/wasm</code> build.</li>
+<li>TASK-003/004: audit verification levels, rollback warning state (T-13), strict parser (T-23).</li>
+<li>TASK-006: contact confirmation screen content (T-10); recovery with no owner key (T-6).</li>
+<li>TASK-011/026: localhost bind, CSP, SRI and pinned Wasm hash (T-1); persist and backup prompts (T-16); auto-lock (T-17).</li>
+<li>TASK-009: fuzzing, zeroisation, README security notice, passphrase guidance.</li>
+</ul>
+<h2 id="5-deliberately-deferred">5. Deliberately deferred</h2>
+<ul>
+<li>Authenticated key exchange for contact identity and recovery requests (owner-designed; IdP integration when hosted).</li>
+<li>External timestamping and rollback proof (phase 2).</li>
+<li>Per-share integrity (VSS) and per-item encryption. CLI secret rotation excludes removed contacts from the new
+file but cannot revoke access to older copies (T-8); the graphical interface has no dedicated rotation control.</li>
+<li>Hosted, multi-user and network deployments, which add server and account threats modelled in section 7 (design
+requirements only; not implemented).</li>
+</ul>
+<h2 id="6-proposed-private-compartments-additional-threats">6. Proposed private compartments: additional threats</h2>
+<p>These are design requirements, not implemented or independently reviewed protections. The v1 guarantees above
+continue to describe the current application. See the normative Phase 2 design in
+<a href="/docs/format/#11-private-compartments-normative-phase-2-design">format.md section 11</a> and TASK-038 in
+phase-2-private-compartments.md (not published on this site).</p>
+<ul>
+<li>A compartment-key holder receives the vault file and may be malicious. Their credential must not reveal <code>S</code>,
+another compartment's plaintext or the owner's signing key, nor authorise changes outside their compartment.
+Legitimately disclosed plaintext can always be copied or shared.</li>
+<li>An attacker may replace recipient public keys or impersonate an owner. Bind each recipient's encryption and signing
+keys and verify fingerprints over a trusted out-of-band channel. A first-use client also needs an independently
+authenticated owner identity; a signature under a public key supplied by the same untrusted file is not enough.</li>
+<li>A former holder may retain an old DEK, credential or vault file. Removing a slot alone is insufficient: rotate the
+DEK and reseal before saving. Rotation protects the new record only; old files, data already copied and collusion
+with an authorised holder cannot be revoked.</li>
+<li>An attacker or former holder may replay an old authorised policy or record, or present competing valid edits.
+Persist and compare policy and per-compartment heads, and reject or warn on rollback or forks. No local-only
+mechanism proves freshness on a new device or when trusted history has itself been restored to an older state.</li>
+<li>Owner recovery changes signing keys. Because a compartment-only client cannot check the secret-dependent v1
+recovery proof, the new owner's authority requires an independently verifiable transition or out-of-band
+confirmation. Failing to establish it must not silently grant an attacker authority.</li>
+<li>File structure and audit metadata can expose compartment and recipient counts, UUIDs, ciphertext size buckets,
+event times and correlations. Names, item counts, timestamps and values intended to be private must stay in the
+encrypted record. The final protocol must state and test the actual leakage; size padding cannot hide all activity.</li>
+</ul>
+<h2 id="7-phase-3-hosted-deployment-threat-model">7. Phase 3 hosted deployment: threat model</h2>
+<p><strong>Status: design requirements only. Nothing in this section is implemented, and no control named here exists yet.</strong>
+<em>Amended 2026-12-18 (TASK-080): hosted storage is per item (<a href="/docs/item-objects/">item-objects.md</a>); the changed threats
+are HT-20 and HT-23, and HT-48 to HT-52 are new.</em>
+It is the input to the hosted design tasks (TASK-047 to TASK-051) and to the gates in
+Phase 3 specification (not published on this site). Sections 1 to 6 keep describing the local-only product. For a
+hosted deployment this section supersedes the statements that assume no server traffic (G-5, T-1 and T-2 as written).</p>
+<p>Scope chosen for the first hosted release: one organisation, self-hosted; browser and desktop clients; personal vaults
+and sharing per private compartment; external identity providers (OIDC) and service-managed accounts; relationship-based
+access control (ReBAC); private-key files stay on user-controlled devices; offline editing. The server is meant to
+be dumb: it stores and routes encrypted objects and never needs plaintext, <code>S</code>, compartment keys (DEKs), private keys
+or passphrases.</p>
+<h3 id="71-three-kinds-of-authority-kept-apart">7.1 Three kinds of authority, kept apart</h3>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Authority</th>
+<th>Granted by</th>
+<th>Proves</th>
+<th>Does not give</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Authentication</td>
+<td>IdP assertion or service-managed credential</td>
+<td>Who is calling the API</td>
+<td>Any right to an object, or any key</td>
+</tr>
+<tr>
+<td>Authorisation (ReBAC)</td>
+<td>Relationship state held by the service</td>
+<td>Whether the service will accept or return an object</td>
+<td>Cryptographic access; the service can be wrong or malicious</td>
+</tr>
+<tr>
+<td>Cryptographic access</td>
+<td>A private key the user holds, a slot wrapped to its public key, and a policy the owner signed</td>
+<td>Ability to decrypt and to produce valid writes</td>
+<td>Any right to the service's storage</td>
+</tr>
+</tbody>
+</table>
+<p>Consequences that the design must preserve: revoking an account or relationship stops future service access but not
+anything already copied; adding a relationship cannot by itself grant a key; a slot cannot be created by anything but
+an owner-signed policy; and no service credential derives or stands in for a vault credential.</p>
+<h3 id="72-what-the-phase-2-format-means-for-a-hosted-service">7.2 What the Phase 2 format means for a hosted service</h3>
+<p>These are findings from reading <a href="/docs/format/#11-private-compartments-normative-phase-2-design">format.md section 11</a> and
+the current code against the hosted goals. They are constraints, not yet decisions.</p>
+<ul>
+<li><strong>F-1 A vault is one object.</strong> A recipient of a compartment key is given the whole <code>.fsv</code>. That includes every other
+record's ciphertext, every slot's public keys and fingerprints, the owner and recovery wraps, <code>k</code>/<code>n</code> and the audit
+chain. API authorisation cannot hide what the object already contains, and a stream of whole-file writes cannot be
+checked for scope by a server that treats it as opaque. Compartment isolation at the service needs either per-record
+objects or server-verifiable authorisation of each write (public keys and signatures are not secret). TASK-047.</li>
+<li><strong>F-2 Scoped writes are enforced only by verifying clients.</strong> Section 11.3 has each writer verify slot membership,
+generations and chains. A malicious collaborator can still submit a file that honest clients reject, which is a
+denial of service the server cannot filter unless it verifies too.</li>
+<li><strong>F-3 Only the vault owner changes policy.</strong> Adding or removing a recipient, rotating a DEK and changing mode need
+the owner's signing key and <code>S</code>. A compartment holder cannot add members or revoke anyone. Decided (D-1): this
+stays; the owner owns the whole vault and administers all sharing.</li>
+<li><strong>F-4 Keys are per compartment, not per person or device.</strong> A compartment key file is a separate credential with its
+own passphrase. A user in several shared compartments, on several devices, would hold many key files. No account
+or device identity appears in a slot; the reserved <code>identity</code> field is unused. Decided (D-3): this stays, and
+moving or sharing key files is the user's responsibility (HT-31, HT-32).</li>
+<li><strong>F-5 Authority is rooted in the file itself.</strong> Slots are authenticated against an owner-signed policy and a
+fingerprint verified out of band; a first-use client has no trusted owner identity. The hosted directory therefore
+must not become the silent root of that trust. Decision D-4.</li>
+<li><strong>F-6 Freshness is local.</strong> Heads live in IndexedDB or <code>heads.json</code>. A new device, a cleared profile, or a restored
+backup has none, and section 11.3 states no local mechanism proves freshness. Multi-device sync of heads is not
+provided. Decision D-6.</li>
+<li><strong>F-7 Recovery is not verifiable by scoped clients.</strong> A compartment-only client cannot check the v1 owner-recovery
+proof and needs cached authority or out-of-band confirmation. Every new device is in that position.</li>
+<li><strong>F-8 Storage assumes one writer at a time.</strong> <code>Storage.Update</code> is an exclusive read-modify-write with a file lock and
+an up-to-64 MiB object. Remote storage needs version preconditions, idempotency and size and quota limits.</li>
+<li><strong>F-9 The web server and browser tests assume no application traffic.</strong> The CSP is <code>connect-src 'self'</code> and the tests
+check that only body-less GETs for static files occur; a test checks the server imports no vault code. A hosted
+API breaks the first two assumptions and the third must be restated for the hosted server. The page pins and
+CSP do not defend against an operator who replaces the page (T-1).</li>
+<li><strong>F-10 Existing visible metadata reaches collaborators.</strong> Compartment UUIDs, mode, slot counts, fingerprints,
+ciphertext buckets, generations and audit event types and times are plaintext in the object. Names, counts and
+contents are not. Hosted storage adds account identifiers, the relationship graph, access times and IP addresses.</li>
+<li><strong>F-11 The Phase 2 code does not yet deliver some of what section 11 describes.</strong> Reading it for TASK-047 found that
+the slot set and the set of private records are not owner-signed, retired signers are accepted for any generation,
+record generation does not change on writes, scoped unlock does not verify, and scoped writes are whole-file. They
+are C-1 to C-7 in <a href="/docs/format/#122-findings-from-the-phase-2-code">format.md section 12.2</a> with the hosted design
+that answers each.</li>
+</ul>
+<h3 id="73-assets">7.3 Assets</h3>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Asset</th>
+<th>Where it must exist</th>
+<th>Must never reach the service</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Plaintext items and names (open and private)</td>
+<td>Client memory while unlocked</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Vault secret <code>S</code>, owner private keys, compartment DEKs, compartment private keys</td>
+<td>Client memory; key files on user devices</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Key files and passphrases</td>
+<td>User devices; user's head</td>
+<td>Yes (including encrypted backup of a key file, by decision)</td>
+</tr>
+<tr>
+<td>Ciphertext objects, wrapped slots, public keys, fingerprints</td>
+<td>Service and clients</td>
+<td>No: stored by the service</td>
+</tr>
+<tr>
+<td>Owner-signed policy, vault and compartment audit chains, trusted heads</td>
+<td>Clients (authoritative); service (copy)</td>
+<td>No</td>
+</tr>
+<tr>
+<td>Relationship graph and role assignments</td>
+<td>Service</td>
+<td>No (this is service state, and metadata)</td>
+</tr>
+<tr>
+<td>Identity records, sessions, service-managed credentials</td>
+<td>Service and IdP</td>
+<td>No, but never used as vault credentials</td>
+</tr>
+<tr>
+<td>Access, security and operational logs</td>
+<td>Service</td>
+<td>No: must not contain secrets or tokens</td>
+</tr>
+<tr>
+<td>Offline pending queue and local cache</td>
+<td>User devices</td>
+<td>Not applicable</td>
+</tr>
+<tr>
+<td>Client releases, release signing keys, build provenance</td>
+<td>Release pipeline, users' devices</td>
+<td>No</td>
+</tr>
+<tr>
+<td>Backups of service state</td>
+<td>Operator</td>
+<td>No: encrypted objects and metadata only</td>
+</tr>
+</tbody>
+</table>
+<h3 id="74-actors-and-trust">7.4 Actors and trust</h3>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Actor</th>
+<th>Trusted for</th>
+<th>Not trusted for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Vault owner</td>
+<td>Their vault, all its compartments, policy</td>
+<td>Nothing beyond their own vault</td>
+</tr>
+<tr>
+<td>Compartment collaborator</td>
+<td>Their compartment's contents</td>
+<td>Other compartments; policy; what they do with plaintext</td>
+</tr>
+<tr>
+<td>Former collaborator</td>
+<td>Nothing</td>
+<td>Old copies, DEKs and plaintext they already hold are theirs</td>
+</tr>
+<tr>
+<td>Tenant or relationship administrator</td>
+<td>Managing relationships within policy</td>
+<td>Reading content, creating slots, bypassing the owner</td>
+</tr>
+<tr>
+<td>Service operator and host staff</td>
+<td>Running the service</td>
+<td>Content, keys, rewriting history, silent restore of old state</td>
+</tr>
+<tr>
+<td>The service software</td>
+<td>Storing and returning bytes; authentication; authorisation</td>
+<td>Confidentiality of any browser session; freshness; key directory</td>
+</tr>
+<tr>
+<td>Identity provider and its administrators</td>
+<td>Authenticating users</td>
+<td>Key binding; vault access; stability of identifiers</td>
+</tr>
+<tr>
+<td>Delivery channel (web origin, CDN, desktop updater, build pipeline)</td>
+<td>Delivering the exact intended client</td>
+<td>Nothing the user cannot verify; in a browser it is the service itself</td>
+</tr>
+<tr>
+<td>Recovery contact</td>
+<td>One share</td>
+<td>Anything alone (unchanged from v1)</td>
+</tr>
+<tr>
+<td>User's device and OS</td>
+<td>Protecting memory and key files in use</td>
+<td>Not defended (non-goal, T-17)</td>
+</tr>
+<tr>
+<td>Network</td>
+<td>Nothing</td>
+<td>Confidentiality, integrity, availability</td>
+</tr>
+</tbody>
+</table>
+<h3 id="75-trust-boundaries">7.5 Trust boundaries</h3>
+<pre><code> USER DEVICE (trusted for         SERVICE SIDE (untrusted for secrets)
+ secrets)
++---------------------+  B1 code  +---------------------------+
+| Wasm vault code     |&lt;----------| Web origin, release store |
+| key files, passphr. |           +---------------------------+
+| plaintext, queue    |  B2 TLS   +---------------------------+
+|                     |----------&gt;| API: authn, ReBAC, opaque |
++---------------------+           | objects, audit, logs      |
+   ^                              +-----------+---------------+
+   | B5 out of band:                          | B3 DB, backups,
+   | fingerprints, key files,                 |    operators
+   | recovery shares                          | B4 OIDC
+   v                              +-----------+---------------+
+ other users' devices             | Identity provider         |
+                                  +---------------------------+
+</code></pre>
+<ul>
+<li><strong>B1 client code delivery</strong> is the weakest boundary: whoever controls it controls the client. For a browser that is
+the operator of the service. Encryption does not protect against it.</li>
+<li><strong>B2 API</strong> carries only opaque objects, public keys and relationship requests.</li>
+<li><strong>B3 service storage</strong> is untrusted for secrets and for freshness; trusted only to keep bytes if it behaves.</li>
+<li><strong>B4 identity</strong> asserts a subject; it is never an input to a key.</li>
+<li><strong>B5 out of band</strong> is where key authenticity is currently established (T-11) and stays so until a trust anchor is
+chosen (D-4).</li>
+</ul>
+<h3 id="76-intended-guarantees-and-where-they-stop">7.6 Intended guarantees and where they stop</h3>
+<p>Each guarantee below is a requirement. It names the adversary it holds against and the one it does not, so that
+it cannot be quoted without its limit.</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Required property</th>
+<th>Holds against</th>
+<th>Does not hold against</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HG-1</td>
+<td>The service never receives or stores plaintext, <code>S</code>, DEKs, private keys, key files or passphrases</td>
+<td>Honest-but-curious service, database or backup readers, log readers, network observers, with an unmodified client</td>
+<td>A service that controls the delivered client (browser sessions, or a compromised desktop update channel); compromised endpoints</td>
+</tr>
+<tr>
+<td>HG-2</td>
+<td>A principal without an authorising relationship cannot obtain an object through the API</td>
+<td>Unauthenticated callers, other tenants, non-members</td>
+<td>A malicious service; anyone who already holds the object (F-1). Authorisation is defence in depth, not the confidentiality mechanism</td>
+</tr>
+<tr>
+<td>HG-3</td>
+<td>Tampering with ciphertext, wraps, policy or history is detected by verifying clients</td>
+<td>Service, network and collaborator modification</td>
+<td>Withholding, deletion and delay (availability)</td>
+</tr>
+<tr>
+<td>HG-4</td>
+<td>Rollback and forks are detected against history the client has already accepted</td>
+<td>Service replaying an older valid state to a returning client</td>
+<td>First use, a new or cleared device, restored backups, and a service showing different valid histories to disjoint users</td>
+</tr>
+<tr>
+<td>HG-5</td>
+<td>Content sealed after a completed rotation is unreadable by a removed key</td>
+<td>Former collaborator and anyone holding only their key</td>
+<td>Anything they already read or copied, old files, an incomplete rotation, any collaborator colluding with them</td>
+</tr>
+<tr>
+<td>HG-6</td>
+<td>Compromise of one account, session or the IdP alone gives no plaintext</td>
+<td>Account takeover, token theft, rogue IdP administrator</td>
+<td>An attacker who also holds a compartment key file and passphrase, or who is enrolled as a recipient by a deceived owner (HT-9)</td>
+</tr>
+<tr>
+<td>HG-7</td>
+<td>Local-only use, <code>.fsv</code> import and export and v1 and v2 vaults keep their present guarantees</td>
+<td>All v1 adversaries</td>
+<td>Anything a hosted migration changes, which must be versioned and documented</td>
+</tr>
+</tbody>
+</table>
+<p>Explicit non-guarantees for the hosted product: confidentiality in a browser session whose origin is hostile;
+freshness without an independent anchor; availability; hiding who shares with whom or when; retroactive revocation;
+control of what authorised people do with plaintext; recovery when every device and recovery path is lost; and any
+audit, certification or &quot;zero-knowledge&quot; claim before the evidence in the gates exists.</p>
+<h3 id="77-threats">7.7 Threats</h3>
+<p>Outcome key: every control is a <strong>required design control, not implemented</strong>. The Task column is where the control is
+designed or built. <em>Residual</em> is what remains if the control works.</p>
+<p><strong>Service compromise or misbehaviour</strong></p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Threat</th>
+<th>Required control</th>
+<th>Residual</th>
+<th>Task</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HT-1</td>
+<td>Service, operator or database reader reads vault contents</td>
+<td>API schemas carry only opaque ciphertext, public keys and identifiers; canary-secret traffic and log inspection; extend the import-graph test to the hosted server</td>
+<td>Holds only while the client is genuine (HT-33)</td>
+<td>051, 063</td>
+</tr>
+<tr>
+<td>HT-2</td>
+<td>Service substitutes a recipient or device public key at sharing or enrolment, so a DEK is wrapped to an attacker</td>
+<td>Slots exist only through owner-signed policy, never through a service relationship; key fingerprints verified through the chosen trust anchor; visible key-change warnings</td>
+<td>First contact is trust-on-first-use if users skip verification (D-4)</td>
+<td>049, 055</td>
+</tr>
+<tr>
+<td>HT-3</td>
+<td>Service rolls back, forks or shows different valid histories to different users or devices</td>
+<td>Signed chains; locally persisted heads; independent checkpoint or witness (D-6); explicit &quot;unverified&quot; state</td>
+<td>A colluding service and a first-use or new device are undetected without an independent anchor</td>
+<td>050, 058</td>
+</tr>
+<tr>
+<td>HT-4</td>
+<td>Service deletes, corrupts, withholds or delays objects, or targets one user</td>
+<td>Integrity checks; client-held exports and offline copies; backups; monitoring</td>
+<td>Availability is not provided by cryptography</td>
+<td>051, 062</td>
+</tr>
+<tr>
+<td>HT-5</td>
+<td>Metadata harvesting: identities, membership graph, UUIDs, slot counts, fingerprints, size buckets, timing, IPs</td>
+<td>Random opaque identifiers; no names or labels stored unless approved (D-9); documented per-field visibility; retention limits</td>
+<td>Graph and activity are inherent to a hosted service</td>
+<td>047, 061</td>
+</tr>
+<tr>
+<td>HT-6</td>
+<td>Harvest now, decrypt later of stored ciphertext and wraps</td>
+<td>ML-KEM-768, 256-bit symmetric keys, as in Phase 2</td>
+<td>Unaudited constructions; Argon2id strength for key files</td>
+<td>064</td>
+</tr>
+<tr>
+<td>HT-7</td>
+<td>Server logs or audit trail altered to hide activity</td>
+<td>Treat server logs as operational evidence only, never as vault history; ship to separate append-only storage</td>
+<td>An operator with full control can alter unshipped logs</td>
+<td>061</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Identity and sessions</strong></p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Threat</th>
+<th>Required control</th>
+<th>Residual</th>
+<th>Task</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HT-8</td>
+<td>Account takeover by phishing, credential stuffing, stolen session or MFA reset abuse</td>
+<td>Agreed MFA policy (D-8); short sessions and revocation; lockout and rate limits; takeover never yields key access</td>
+<td>Attacker can fetch ciphertext, read metadata, deny service and attempt HT-9</td>
+<td>052</td>
+</tr>
+<tr>
+<td>HT-9</td>
+<td>Attacker gets a slot on a compartment: the owner is tricked, through a taken-over account, a rogue IdP administrator or a request relayed by the service, into enrolling the attacker's public key</td>
+<td>The owner adds a recipient only after typing in a check code for the key fingerprint received through a different channel (<a href="/docs/enrolment/#41-steps">enrolment.md</a>); requests that arrive through the service are untrusted; an IdP assertion alone never authorises a slot; notification on every slot change</td>
+<td>A hurried owner who skips verification (D-4)</td>
+<td>049, 055</td>
+</tr>
+<tr>
+<td>HT-10</td>
+<td>Compromised or malicious IdP, or its administrator, mints tokens for any user</td>
+<td>Validate issuer, audience, expiry and signature; IdP is trusted for authentication only; HT-9 control</td>
+<td>Can impersonate to the service: metadata, relationship requests, denial of service</td>
+<td>052</td>
+</tr>
+<tr>
+<td>HT-11</td>
+<td>Identity confusion: email reuse or aliases, a local account registered with a victim's address then linked to the IdP, a deprovisioned subject reassigned</td>
+<td>Key identities on immutable issuer plus subject; no linking by email alone; explicit two-sided linking; deprovisioning events; no identifier reuse</td>
+<td>Operator process failures</td>
+<td>048, 052</td>
+</tr>
+<tr>
+<td>HT-12</td>
+<td>Token theft, replay, CSRF, open redirect, tokens in URLs, logs or browser storage</td>
+<td>Short-lived audience-bound tokens; tokens never in URLs or logs; CSRF protection; secure storage choice per client</td>
+<td>XSS in a browser (HT-36)</td>
+<td>052</td>
+</tr>
+<tr>
+<td>HT-13</td>
+<td>Password or MFA reset and helpdesk paths become a route to keys</td>
+<td>A reset restores service access only, never key or device access; resets notify the owner and are audited</td>
+<td>Social engineering of HT-9</td>
+<td>052</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Authorisation (ReBAC)</strong></p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Threat</th>
+<th>Required control</th>
+<th>Residual</th>
+<th>Task</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HT-14</td>
+<td>Cross-tenant, cross-vault or cross-compartment access through a missing check, IDOR or confused deputy</td>
+<td>Deny by default; central check on every route and lookup; unguessable identifiers are not a control; per-route deny tests</td>
+<td>Whole-file objects expose all records' ciphertext to anyone who may fetch them (F-1)</td>
+<td>048, 053</td>
+</tr>
+<tr>
+<td>HT-15</td>
+<td>Privilege escalation through relationships: cycles, inheritance, delegation, self-granting; a relationship administrator granting themselves access</td>
+<td>Explicit allow and deny matrix; no implicit inheritance unless approved; relationship writes need authority and are audited; relationship administration is separate from key access</td>
+<td>A malicious administrator can still deny service and mislead an owner into sharing</td>
+<td>048, 053</td>
+</tr>
+<tr>
+<td>HT-16</td>
+<td>Stale or inconsistent authorisation: caches, replica lag, a revoked user reading or writing content created after revocation (the &quot;new enemy&quot; problem)</td>
+<td>Revocation takes effect before later writes are accepted; consistency token on reads and writes; bounded cache lifetime</td>
+<td>The window is whatever the design states, and must be stated</td>
+<td>053</td>
+</tr>
+<tr>
+<td>HT-17</td>
+<td>Authorisation or policy service outage causes fail-open behaviour</td>
+<td>Fail closed; no allow cached beyond its lifetime; tested</td>
+<td>Availability</td>
+<td>053, 061</td>
+</tr>
+<tr>
+<td>HT-18</td>
+<td>Relationship state diverges from cryptographic state: reader without a slot, slot without a relationship, graph differs from the signed policy</td>
+<td>One authority for key access (the owner-signed policy); the relationship graph can only restrict further; mismatches reported to the owner</td>
+<td>A mismatch yields denial or extra ciphertext visibility, not key access</td>
+<td>047, 048</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Collaborators and revocation</strong></p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Threat</th>
+<th>Required control</th>
+<th>Residual</th>
+<th>Task</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HT-19</td>
+<td>Malicious authorised collaborator: copies plaintext, deletes or corrupts their compartment, submits a whole-file write touching other records, forks history</td>
+<td>Scope enforced per compartment by verifying clients and, if chosen, by the server (F-1, F-2); history kept; owner can restore earlier versions</td>
+<td>Plaintext they were legitimately given cannot be controlled</td>
+<td>047, 056</td>
+</tr>
+<tr>
+<td>HT-20</td>
+<td>Former collaborator keeps access through an old DEK, old copies, or new ciphertext fetched before rotation</td>
+<td>Service denies immediately; new header with a new DEK, then resealing of every live item (a <code>stale_policy</code> refusal of old-generation writes from the first commit); incomplete rotation shown; earlier versions stay under the old DEK until pruned or expired</td>
+<td>Old data, earlier versions in storage and backups, and anything already obtained are permanent</td>
+<td>056</td>
+</tr>
+<tr>
+<td>HT-21</td>
+<td>Rotation needs an online authorised client, and only the vault owner can rotate (F-3, decided in D-1), so revocation stays incomplete while the owner is away and writers keep sealing under the old DEK</td>
+<td>Writes to a compartment with pending rotation are blocked or flagged; owner told; owner delegation is not available by decision</td>
+<td>A window of undetermined length that depends on the owner</td>
+<td>047, 056</td>
+</tr>
+<tr>
+<td>HT-22</td>
+<td>Offline edits made before a revocation or policy change arrive afterwards</td>
+<td>Server rejects stale policy generation; client keeps them as a conflict; the owner decides whether to import; never auto-accepted</td>
+<td>Content is already in the revoked person's hands</td>
+<td>050, 057</td>
+</tr>
+<tr>
+<td>HT-23</td>
+<td>Rotation races a concurrent write: a lost update, or an update sealed under a retired DEK</td>
+<td>Item writes and rotation take the same compartment lock, so each is wholly before or after the other; an item event carries its policy generation and the service refuses one that is not the header's (<code>stale_policy</code>); the rotation commit is conditional on the compartment's change sequence and restore epoch</td>
+<td>Retry effort</td>
+<td>047, 054</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Offline and synchronisation</strong></p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Threat</th>
+<th>Required control</th>
+<th>Residual</th>
+<th>Task</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HT-24</td>
+<td>Silent overwrite or lost update; the service cannot merge ciphertext</td>
+<td>Version preconditions; conflict preserved on both sides; client-side reconciliation</td>
+<td>User effort and decisions</td>
+<td>050, 057</td>
+</tr>
+<tr>
+<td>HT-25</td>
+<td>Replay, duplicate submission or a partial failure leaves unknown state</td>
+<td>Idempotency keys bound to the client and request; atomic commit; retry-safe responses</td>
+<td>None expected</td>
+<td>051, 054</td>
+</tr>
+<tr>
+<td>HT-26</td>
+<td>The offline queue and local cache hold sensitive data on disk and outlive logout or offboarding</td>
+<td>Queue holds only already-sealed ciphertext; wipe on logout and on removal; stated storage-at-rest limits</td>
+<td>A compromised device (non-goal)</td>
+<td>050, 057</td>
+</tr>
+<tr>
+<td>HT-27</td>
+<td>Local head state lost, copied, evicted or restored from backup, giving false freshness</td>
+<td>Heads are best effort; the client shows verified, unverified and degraded states</td>
+<td>New and restored devices (F-6)</td>
+<td>058</td>
+</tr>
+<tr>
+<td>HT-28</td>
+<td>Clock manipulation and cross-user ordering</td>
+<td>Order by sequence and generation, never by time; times are informational</td>
+<td>None for ordering</td>
+<td>047</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Devices, keys and recovery</strong></p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Threat</th>
+<th>Required control</th>
+<th>Residual</th>
+<th>Task</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HT-29</td>
+<td>Lost or stolen device or key file: the attacker guesses the key-file passphrase offline, and the ciphertext is now easier to fetch than a stolen file (T-4 worsens)</td>
+<td>Argon2id and passphrase guidance; when a loss is reported the owner rotates every compartment whose key was on that device</td>
+<td>What the device had already decrypted</td>
+<td>049, 055</td>
+</tr>
+<tr>
+<td>HT-30</td>
+<td>All owner keys and recovery paths lost, or the owner leaves holding the only owner key; with one owner per vault the whole vault is lost</td>
+<td>Existing optional recovery contacts; explicit owner-risk acknowledgement at creation (IG-11); documentation that neither the service nor administrators can recover</td>
+<td>Permanent loss. Accepted by decision: the organisation owns the process around the owner key (D-5)</td>
+<td>049, 065</td>
+</tr>
+<tr>
+<td>HT-31</td>
+<td>Users copy key files between devices or share them with teammates over insecure channels, or browser storage eviction deletes them (user responsibility, D-3)</td>
+<td>Warnings at export and import; documentation; the owner can re-enrol a lost collaborator key</td>
+<td>Accepted as user-managed; the service cannot see or prevent it</td>
+<td>049, 055</td>
+</tr>
+<tr>
+<td>HT-32</td>
+<td>Shared or copied key files give no per-person write attribution and no individual revocation; many per-compartment key files per person encourage reuse</td>
+<td>Decided per compartment (D-3); every key has a required, owner-signed name shown in the audit history, and the service log records the submitting account (IG-12); UI recommends one key per person and shows active keys; ReBAC denies a removed account's service access; owner rotates for everyone to revoke a shared key</td>
+<td>A name identifies a key and the log an account, not a person; a shared key holder is indistinguishable from the others by key alone</td>
+<td>049, 056, 061</td>
+</tr>
+<tr>
+<td>HT-45</td>
+<td>Recovery requests relayed through the service enable impersonation, phishing or denial of service</td>
+<td>Keep recovery out of band, or authenticate requests (D-11); contacts keep verifying fingerprints (T-10)</td>
+<td>As T-10</td>
+<td>049</td>
+</tr>
+<tr>
+<td>HT-46</td>
+<td>An attacker holding only the owner's session submits a forged owner-key replacement; the service cannot check the proof (F-7), bumps the epoch and locks the real owner out of service writes</td>
+<td>A replacement is held for a cancellable delay; the owner and collaborators are notified; only a signature from the current owner key cancels it (D-23); collaborators confirm the new key by check code</td>
+<td>A genuine recovery takes the delay; an attacker who also holds the owner key is outside this control</td>
+<td>051, 069</td>
+</tr>
+<tr>
+<td>HT-47</td>
+<td>A point-in-time restore of service state silently reverses recent relationship changes, such as a collaborator removal, and returns access to a former collaborator</td>
+<td>Service starts read-only after a restore; relationship and state changes are replayed from the separate append-only audit stream before writes resume; restore exercised</td>
+<td>Changes lost from both the database and the stream</td>
+<td>061, 062</td>
+</tr>
+<tr>
+<td>HT-48</td>
+<td>Per-item objects expose more metadata: the number of items in a compartment, each item's size bucket, and which key wrote which item and when (D-28)</td>
+<td>Random item ids; 4 KiB size buckets; names, kinds, values and item-internal times stay sealed; stated in the user guide and 12.7; no padding of counts</td>
+<td>A compartment's item count and edit rhythm are visible to the service and to anyone who can read its storage</td>
+<td>054, 061, 080</td>
+</tr>
+<tr>
+<td>HT-49</td>
+<td>A stale or hostile writer overwrites a secret's current value (last write wins, D-25), or a tombstone silently removes it</td>
+<td>Every replaced value stays in service history, the writer sees what was replaced, the replaced author's client reports &quot;changed by&quot; or &quot;restored by&quot; from its own <code>op_id</code>s, field-level replay limits collisions, and the owner can restore; prune never removes a latest version or one inside the 30 day floor</td>
+<td>A replaced value is gone from the product if the owner prunes beyond the floor, or if only the replaced author's device held it and it was lost</td>
+<td>054, 057, 080</td>
+</tr>
+<tr>
+<td>HT-50</td>
+<td>A removed holder, helped by a malicious service, signs a successor to an item at the old generation after revocation, or a stale device replays old-generation events</td>
+<td>Owner-signed cutover list per rotation; no new event at an older generation; generation never decreases along an item's events; <code>stale_policy</code> at the service; <code>rekey</code> resealing; overlapping rotations count every live item below the current generation</td>
+<td>A new device's view of old generations rests on first-use trust once cutover lists are dropped (D-6); ciphertext and earlier versions already copied stay readable (HT-20)</td>
+<td>054, 056, 058, 080</td>
+</tr>
+<tr>
+<td>HT-51</td>
+<td>The service omits, hides or rolls back items or feed entries, or manipulates the change cursor</td>
+<td>Per-item saved heads; a full metadata list at session start; the compartment digest; the cutover list as an authenticated checkpoint of what the owner saw; crash-safe cursor and a restore epoch</td>
+<td>An item omitted from the very start from a device that never saw it is not detected (D-6, HT-3)</td>
+<td>054, 058, 080</td>
+</tr>
+<tr>
+<td>HT-52</td>
+<td>A restore of service state reverts a header to an older policy generation or DEK, or moves the change sequence backwards</td>
+<td>Per-compartment audit of the highest generation and header hash; restored compartments are fenced (<code>restore_fence</code>) until repaired; <code>restore_epoch</code> invalidates cursors and rotation preconditions</td>
+<td>Changes lost from both the database and the audit stream</td>
+<td>054, 061, 062</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Client delivery</strong></p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Threat</th>
+<th>Required control</th>
+<th>Residual</th>
+<th>Task</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HT-33</td>
+<td>A compromised web origin, CDN, administrator or deploy pipeline serves a modified client that steals secrets after sign-in</td>
+<td>No cryptographic defence exists in a browser; restrict deployment access, sign builds, publish hashes, offer the signed desktop client, optionally restrict sensitive compartments to desktop (D-7)</td>
+<td>Total loss of confidentiality for any session whose origin is hostile</td>
+<td>060</td>
+</tr>
+<tr>
+<td>HT-34</td>
+<td>Supply chain: Go modules, JavaScript, vendored WDS, build tools, CI</td>
+<td>Pinned and reviewed dependencies, reproducible builds, provenance, manifest checks (already exist for WDS)</td>
+<td>Upstream compromise</td>
+<td>060</td>
+</tr>
+<tr>
+<td>HT-35</td>
+<td>Desktop update channel compromised, downgrade attack, unsigned artifacts (UAT builds are unsigned today)</td>
+<td>Signature verification against a pinned key, anti-downgrade, key-compromise runbook</td>
+<td>Signing-key custody</td>
+<td>060</td>
+</tr>
+<tr>
+<td>HT-36</td>
+<td>XSS or injection through server-supplied strings (names, labels, errors) in an origin that now holds sessions and worker memory</td>
+<td>Keep strict CSP and no <code>innerHTML</code>; treat every server string as untrusted; tests with hostile strings</td>
+<td>Browser extensions and malware</td>
+<td>051, 063</td>
+</tr>
+<tr>
+<td>HT-37</td>
+<td>The hosted CSP must allow API connections, which relaxes the &quot;static GET only&quot; guarantee and allows exfiltration to the API origin</td>
+<td><code>connect-src</code> limited to the API origin; browser test asserts request shapes; secrets never in URLs or headers</td>
+<td>Injected code can exfiltrate to the service itself</td>
+<td>060, 063</td>
+</tr>
+<tr>
+<td>HT-38</td>
+<td>Network attacker: TLS stripping, rogue CA, downgrade, on-path alteration</td>
+<td>TLS 1.2 or later, HSTS, certificate management, optional pinning in the desktop client</td>
+<td>Browser code delivery (HT-33)</td>
+<td>060, 061</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Operations</strong></p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Threat</th>
+<th>Required control</th>
+<th>Residual</th>
+<th>Task</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HT-39</td>
+<td>Abuse and resource exhaustion: 64 MiB objects, many requests, huge audit chains</td>
+<td>Per-object and per-user quotas, rate limits, paging, timeouts</td>
+<td>Availability</td>
+<td>051, 061</td>
+</tr>
+<tr>
+<td>HT-40</td>
+<td>Operator or database administrator reads metadata, edits relationships, deletes, or restores an old backup (rollback)</td>
+<td>Least privilege, access logging, separation of duties; backups encrypted; client rollback detection (HT-3)</td>
+<td>Rollback of un-witnessed state</td>
+<td>061, 062</td>
+</tr>
+<tr>
+<td>HT-41</td>
+<td>Logs, traces, error reports, metrics or backups capture tokens, identifiers or secrets</td>
+<td>Log allowlist and redaction; no request bodies logged; canary-secret test</td>
+<td>Operational mistakes</td>
+<td>061, 063</td>
+</tr>
+<tr>
+<td>HT-42</td>
+<td>Service secrets (database credentials, IdP client secrets, signing keys) leaked or never rotated</td>
+<td>Secret manager; rotation and compromise runbooks</td>
+<td>Operator practice</td>
+<td>061</td>
+</tr>
+<tr>
+<td>HT-43</td>
+<td>Retention, deletion and privacy duties conflict: ciphertext persists in backups and old copies; deletion requests against audit retention; data residency</td>
+<td>Written retention and deletion rules; state that deletion cannot revoke copies</td>
+<td>Legal and policy outcome for the operator (D-10)</td>
+<td>051, 061, 062</td>
+</tr>
+<tr>
+<td>HT-44</td>
+<td>Over-claiming (&quot;enterprise-grade&quot;, &quot;zero-knowledge&quot;) where browser delivery, metadata and the unaudited cryptography make it untrue</td>
+<td>Claim gate in spec.md; precise wording; the unaudited notice stays until review is accepted</td>
+<td>None if enforced</td>
+<td>060, 064</td>
+</tr>
+</tbody>
+</table>
+<h3 id="78-assumptions-and-non-goals-for-the-hosted-product">7.8 Assumptions and non-goals for the hosted product</h3>
+<ul>
+<li>The organisation controls and can attest to the deployment environment, and operators are not assumed honest for
+confidentiality (that is the design point) but are assumed present for availability.</li>
+<li>Out-of-band verification remains the foundation of key authenticity until a trust anchor is decided (D-4).</li>
+<li>Time is informational. A hosted service does not give an independent timestamp, and a server timestamp is not
+proof (T-13).</li>
+<li>Non-goals: compromised endpoints (T-17), coercion, hiding that a vault or a share exists, deniability, and
+protection after every key and recovery path is lost.</li>
+<li>Decisions needed before the dependent design tasks are in the Phase 3 archive (not published on this site).
+The identity and authorization design that answers HT-8 to HT-18 is in <a href="/docs/authorization/">authorization.md</a>.
+Enrolment, key loss and recovery (HT-2, HT-9, HT-29 to HT-32, HT-45) are in <a href="/docs/enrolment/">enrolment.md</a>.</li>
+</ul>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

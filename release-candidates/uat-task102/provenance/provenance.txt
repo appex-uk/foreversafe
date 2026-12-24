@@ -1,0 +1,14 @@
+label=UAT
+source_commit=not-a-git-repository
+source_dirty=unknown
+host_os=Darwin
+host_arch=arm64
+go_version=go version go1.27.1 darwin/arm64
+wails_version=v2.17.2
+wails_expected=v2.17.2
+wds_source=third_party/wds
+wds_revision=01be3b810c5910c65e2a46d08c7fe870ee24c787
+wds_snapshot_status=dirty
+windows_support=not-supported-until-TASK-014-passes
+linux_desktop_support=not-runtime-tested
+production_signing=not-performed

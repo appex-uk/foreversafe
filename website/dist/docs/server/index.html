@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Server guide — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        
+        <h1 id="local-web-server">Local web server</h1>
+<p><code>foreversafe-server</code> delivers the web client (HTML, JS and the Wasm module) from a directory. It is a static file
+server only: it stores nothing, has no write endpoints and never sees a vault, key or secret, because all cryptography
+runs in the browser. Its design follows the <code>lws</code> static server: content confined with <code>os.Root</code>, no directory
+listings, no dotfiles, GET and HEAD only, timeouts and graceful shutdown, using the standard library alone.
+For a complete option and persistence reference, see <a href="/docs/configuration/">Configuration and deployment</a>.</p>
+<pre><code>make web       # builds web/foreversafe.wasm, copies wasm_exec.js, vendors third_party/wds into web/wds and pins everything
+make run       # make web, then serves ./web on http://127.0.0.1:8080/
+</code></pre>
+<p>The web build uses the checked-in <code>third_party/wds</code> snapshot. <code>wds.version</code> records the canonical revision and
+<code>wds.manifest</code> records the snapshot file hashes. Never edit <code>third_party/wds</code> or <code>web/wds</code> directly. To intentionally
+update the snapshot, change the canonical checkout and run
+<code>make wds-update WDS_CANONICAL=/explicit/path/to/wds</code>; review the resulting <code>third_party/wds</code>, <code>wds.manifest</code> and
+<code>wds.version</code> changes before use.</p>
+<h2 id="hosted-service">Hosted service</h2>
+<p><code>foreversafe-hosted</code> is the hosted API process. It requires explicit PostgreSQL and identity configuration:</p>
+<pre><code class="language-sh">bin/foreversafe-hosted \
+  -postgres-dsn 'host=/tmp port=5432 user=foreversafe dbname=foreversafe sslmode=disable' \
+  -auth-dir /secure/foreversafe/auth \
+  -issuer https://issuer.example \
+  -audience foreversafe-api \
+  -jwks-url https://issuer.example/.well-known/jwks.json
+</code></pre>
+<p>The process migrates and opens PostgreSQL at startup, serves <code>/live</code> and <code>/ready</code>, validates JWT issuer/audience/JWKS
+identity, accepts persisted browser sessions for auth HTTP routes, and shuts down on SIGINT or SIGTERM. API account
+headers are test compatibility only and are ignored by the hosted process. Missing settings and database failures stop
+startup explicitly. The service stores no plaintext in PostgreSQL objects and does not expose vault decryption keys.</p>
+<p>The auth directory must be operator-managed and mode <code>0700</code> or narrower. Account/session persistence and authorization
+state are outside PostgreSQL in this task. Account and session snapshot files are mode <code>0600</code>.</p>
+<p>Service settings can be supplied by flags or environment variables. Flags override environment values:</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Environment variable</th>
+<th>Flag</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_ADDRESS</code></td>
+<td><code>-addr</code></td>
+</tr>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_POSTGRES_DSN</code></td>
+<td><code>-postgres-dsn</code></td>
+</tr>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_AUTH_DIR</code></td>
+<td><code>-auth-dir</code></td>
+</tr>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_ISSUER</code></td>
+<td><code>-issuer</code></td>
+</tr>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_AUDIENCE</code></td>
+<td><code>-audience</code></td>
+</tr>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_JWKS_URL</code></td>
+<td><code>-jwks-url</code></td>
+</tr>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_IDLE_SESSION</code></td>
+<td><code>-idle-session</code></td>
+</tr>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_ABSOLUTE_SESSION</code></td>
+<td><code>-absolute-session</code></td>
+</tr>
+<tr>
+<td><code>FOREVERSAFE_HOSTED_SHUTDOWN_TIMEOUT</code></td>
+<td><code>-shutdown-timeout</code></td>
+</tr>
+</tbody>
+</table>
+<p>A credential-free example is in hosted-config.example.env (not published on this site). PostgreSQL DSNs may contain
+secrets and must be injected by the operator's secret mechanism, not committed or placed in an example.</p>
+<p>Provision an initial IdP-bound account before exposing the service:</p>
+<pre><code class="language-sh">bin/foreversafe-hosted bootstrap-admin \
+  -auth-dir /secure/foreversafe/auth \
+  -account-id 11111111-1111-1111-1111-111111111111 \
+  -issuer https://issuer.example \
+  -subject immutable-subject-id \
+  -vault-id 01010101010101010101010101010101
+</code></pre>
+<p>The bootstrap command creates an active account and authorization directory entry. It does not create vaults, keys,
+plaintext, passwords or database credentials. Rerunning it for the same account and exact identity is safe; rerunning
+it with an existing ID and a different identity fails. The operator must provision the IdP/JWKS configuration separately
+and ensure that the issuer and subject are bound to the same externally verified identity.</p>
+<h2 id="container-evaluation-deployment">Container evaluation deployment</h2>
+<p>Build the hosted and static targets with the repository Dockerfile:</p>
+<pre><code class="language-sh">podman build --target hosted -t foreversafe-hosted:local .
+podman build --target static -t foreversafe-static:local .
+</code></pre>
+<p>For a local evaluation, set a PostgreSQL password in the process environment and start compose.yaml (not published on this site):</p>
+<pre><code class="language-sh">export FOREVERSAFE_POSTGRES_PASSWORD=&quot;$(openssl rand -hex 32)&quot;
+podman compose --env-file compose.env.example up --build
+</code></pre>
+<p>The stack publishes the hosted API on <code>127.0.0.1:8080</code> and the static personal client on <code>127.0.0.1:8081</code>.
+<code>pgdata</code> retains PostgreSQL across container recreation and <code>hosted-auth</code> retains account/session snapshots.
+The hosted and static images run as a non-root <code>foreversafe</code> user and use read-only container roots.</p>
+<p>This is evaluation transport only. Compose exposes plain HTTP loopback ports and PostgreSQL uses
+<code>sslmode=disable</code> inside the Compose network. TLS termination and a production certificate are external requirements;
+do not expose these ports publicly without TLS. The image has no embedded credential or defaulted Compose password;
+the operator must supply <code>FOREVERSAFE_POSTGRES_PASSWORD</code> and approved IdP settings.</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Flag</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-addr</code></td>
+<td><code>127.0.0.1:8080</code></td>
+<td>Listen address. Anything but loopback is refused unless <code>-allow-remote</code> is given.</td>
+</tr>
+<tr>
+<td><code>-root</code></td>
+<td><code>web</code></td>
+<td>Directory to serve.</td>
+</tr>
+<tr>
+<td><code>-access-log</code></td>
+<td>off</td>
+<td>One log line per request.</td>
+</tr>
+<tr>
+<td><code>-log-format</code></td>
+<td><code>text</code></td>
+<td>Access/error log format: <code>text</code> or <code>json</code>.</td>
+</tr>
+<tr>
+<td><code>-metrics</code></td>
+<td>off</td>
+<td>Serve a vendor-neutral Prometheus text endpoint at <code>/metrics</code>.</td>
+</tr>
+<tr>
+<td><code>-allow-remote</code></td>
+<td>off</td>
+<td>Permit a non-loopback address. Warns, because the app is then delivered over plain HTTP.</td>
+</tr>
+<tr>
+<td><code>-allow-host</code></td>
+<td>none</td>
+<td>Extra <code>Host</code> header to accept (repeatable).</td>
+</tr>
+</tbody>
+</table>
+<h2 id="what-it-enforces">What it enforces</h2>
+<ul>
+<li><strong>Loopback by default.</strong> The server delivers the code that handles your secrets, so a network attacker who can
+alter that code defeats everything else (threat T-1). Serving beyond this machine needs <code>-allow-remote</code> and TLS in
+front, or use the CLI.</li>
+<li><strong>Host header check.</strong> Only <code>localhost</code> and loopback addresses, plus any <code>-allow-host</code>, are accepted; others get
+<code>421</code>. This defeats DNS rebinding. With <code>-allow-remote</code> and no <code>-allow-host</code> the check is off, since the names are
+unknown.</li>
+<li><strong>Read-only.</strong> Any method other than GET and HEAD gets <code>405</code> with <code>Allow: GET, HEAD</code>.</li>
+<li><strong>Confinement.</strong> <code>os.Root</code> stops <code>..</code>, encoded traversal and symlinks from leaving the root. Directories are served
+only through an <code>index.html</code>; any path segment starting with <code>.</code> is a <code>404</code>.</li>
+<li><strong>Headers on every response, errors included:</strong> a strict Content-Security-Policy (<code>default-src 'none'</code>, scripts,
+workers, styles, images and <code>connect-src</code> only from <code>'self'</code>, plus <code>'wasm-unsafe-eval'</code> so the Wasm module can be
+compiled; no inline script, no <code>eval</code>, no framing, no form posts), <code>X-Content-Type-Options: nosniff</code>,
+<code>Referrer-Policy: no-referrer</code>, cross-origin isolation headers (<code>COOP</code>, <code>COEP</code>, <code>CORP</code>), <code>Permissions-Policy</code> and
+<code>X-Frame-Options</code>.</li>
+<li><strong><code>Cache-Control: no-cache</code> on files.</strong> A stale app is stale security code; <code>Last-Modified</code> and range support keep
+revalidation cheap. <code>.wasm</code> is served as <code>application/wasm</code>, which streaming compilation requires.</li>
+<li><strong>A file manifest at startup.</strong> The server logs every served file with its size and SHA-256, so the code being
+delivered can be compared with a published release.</li>
+<li><strong>Generic telemetry.</strong> <code>-access-log</code> emits structured request logs; <code>-log-format=json</code> switches the process logger
+to JSON. Every response carries <code>X-Trace-ID</code>, and access logs include the same trace ID. <code>-metrics</code> exposes
+bounded HTTP counters and duration/in-flight gauges at <code>/metrics</code> in Prometheus text format. No MOP or third-party
+exporter is required.</li>
+</ul>
+<p>The server's own packages import none of <code>crypto</code>, <code>vault</code>, <code>app</code>, <code>shamir</code> or <code>storage</code>; a test checks the full
+dependency graph.</p>
+<p><strong>Probes:</strong> <code>GET /live</code> and <code>GET /ready</code> return <code>{&quot;status&quot;:&quot;UP&quot;}</code> and are suitable for liveness/readiness checks.
+They carry the same security headers and do not expose vault, account or file data. <code>HEAD</code> is also accepted. The
+hosted service should use separate actuator endpoints for metrics and profiling behind a private network.</p>
+<p>Not built (yet): precompressed <code>.br</code>/<code>.gz</code> files, hosted metrics and profiling, and automatic TLS.</p>
+<h2 id="page-integrity">Page integrity</h2>
+<p><code>make web</code> runs <code>cmd/foreversafe-pin</code>, which rewrites the block between <code>&lt;!-- pins:begin --&gt;</code> and <code>&lt;!-- pins:end --&gt;</code> in
+<code>web/index.html</code>. Run it (through <code>make web</code> or <code>make run</code>) after <strong>any</strong> change under <code>web/</code>: a stale pin makes the
+browser refuse the changed file, and <code>TestCommittedPinsAreCurrent</code> fails.</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>What</th>
+<th>How it is pinned</th>
+<th>Checked by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>integrity-guard.js</code>, <code>wds/theme-init.js</code>, <code>wds/wds.css</code>, <code>wds/wds.js</code>, <code>app.js</code></td>
+<td><code>integrity=&quot;sha384-...&quot;</code> on the tag</td>
+<td>the browser</td>
+</tr>
+<tr>
+<td>every other module (<code>api.js</code>, the views, the WDS components)</td>
+<td><code>&lt;link rel=&quot;modulepreload&quot; integrity=&quot;sha384-...&quot;&gt;</code>, so the module map holds the verified bytes that <code>import</code> then uses</td>
+<td>the browser</td>
+</tr>
+<tr>
+<td><code>worker.js</code>, <code>wasm_exec.js</code></td>
+<td>SHA-256 in <code>&lt;meta name=&quot;foreversafe-pins&quot;&gt;</code></td>
+<td><code>createClient</code> in <code>api.js</code>, before the Worker starts</td>
+</tr>
+<tr>
+<td><code>foreversafe.wasm</code></td>
+<td>SHA-256 in the same metadata</td>
+<td>the Worker, which hashes the bytes and instantiates exactly those bytes</td>
+</tr>
+</tbody>
+</table>
+<p>If anything does not match it is not run, and the page says so: <code>integrity-guard.js</code> lists files that failed to load or
+failed their hash in a banner that tells the person not to enter a passphrase, and a Wasm, worker or shim mismatch also
+appears as the module's failure on the Status page (<code>integrity_failed</code>). A page without pins fails closed.</p>
+<p>Limits, stated plainly:</p>
+<ul>
+<li>The pins are in <code>index.html</code>, delivered by the same server. They detect a mixed, stale or partly tampered bundle and
+let a release be compared with a published hash; a server that rewrites <code>index.html</code> as well defeats them. The
+server's startup manifest and published releases are the check for that (and signed releases when hosted).</li>
+<li>Stylesheets that other stylesheets <code>@import</code>, and the icon and token files, are not individually pinned (they carry
+no script). The browser cannot pin a Worker's script, so <code>worker.js</code> and <code>wasm_exec.js</code> are hashed by the page
+immediately before the Worker loads them, not at the instant of loading.</li>
+<li>Hashing needs a secure context (<code>localhost</code>, loopback or HTTPS); elsewhere the module is not run.</li>
+</ul>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

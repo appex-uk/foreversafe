@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Personal and hosted vaults — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        
+        <h1 id="personal-and-hosted-vaults">Personal and hosted vaults</h1>
+<p>ForeverSafe protects vault contents on the client. A hosted service is not a password reset or decryption service:
+authentication grants access to the service, while possession of the correct key file and passphrase decrypts and
+changes vault data.</p>
+<blockquote>
+<p>ForeverSafe is in user acceptance testing and has not been independently audited. Use test data while evaluating
+it. Keep independent copies of important information.</p>
+</blockquote>
+<h2 id="choose-a-mode">Choose a mode</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th></th>
+<th>Personal vault</th>
+<th>Hosted evaluation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Best described as</strong></td>
+<td>An encrypted file kept and opened by the owner</td>
+<td>A relay and store for opaque vault objects during evaluation</td>
+</tr>
+<tr>
+<td><strong>Where plaintext exists</strong></td>
+<td>On the owner's device while a vault is unlocked</td>
+<td>On a participant's device while their key is unlocked</td>
+</tr>
+<tr>
+<td><strong>Where encrypted data lives</strong></td>
+<td>Local profile storage plus exported <code>.fsv</code> vault files</td>
+<td>PostgreSQL object storage plus local device exports</td>
+</tr>
+<tr>
+<td><strong>Sharing</strong></td>
+<td>Optional recovery contacts; private compartment keys can be shared out of band</td>
+<td>Experimental account relationships and compartment enrolment</td>
+</tr>
+<tr>
+<td><strong>Offline use</strong></td>
+<td>Local create, edit, backup and recovery workflows run without the hosted service</td>
+<td>A pending queue and rebase logic exist, but hosted full-device synchronization is not complete</td>
+</tr>
+<tr>
+<td><strong>Identity</strong></td>
+<td>No service identity required</td>
+<td>External IdP issuer and subject, browser session or local-password evaluation auth</td>
+</tr>
+<tr>
+<td><strong>Key loss</strong></td>
+<td>Owner key plus passphrase or a viable recovery circle is required</td>
+<td>The same cryptographic ownership rules apply; service administrators cannot decrypt or reset keys</td>
+</tr>
+<tr>
+<td><strong>Prerequisites</strong></td>
+<td>Supported desktop build or local browser plus a key and passphrase</td>
+<td>PostgreSQL, identity/JWKS configuration, a hosted process and TLS in front for public use</td>
+</tr>
+<tr>
+<td><strong>Backup responsibility</strong></td>
+<td>User keeps the vault file, key file and passphrase, and independent copies</td>
+<td>User keeps client exports; operator backs up PostgreSQL and service state</td>
+</tr>
+<tr>
+<td><strong>Production status</strong></td>
+<td>UAT; platform signing and some runtime evidence remain incomplete</td>
+<td>Evaluation-only; hosted conformance, RPO/RTO and signing gates remain incomplete</td>
+</tr>
+</tbody>
+</table>
+<h2 id="personal-vaults">Personal vaults</h2>
+<p>A personal vault is owned by a key file and passphrase. The vault file contains encrypted content and public metadata;
+the key file contains protected private-key material. The application normally generates and edits vault data in a
+browser or WebAssembly worker and displays plaintext only on the unlocked device.</p>
+<p>Personal clients support desktop, browser and CLI workflows. A desktop or browser profile is device-local storage,
+not an external backup. The static web server only serves application code and files; it has no vault storage or
+write API.</p>
+<p>The owner can:</p>
+<ul>
+<li>create and open an owner-only vault;</li>
+<li>add passwords, notes and documents to compartments;</li>
+<li>export the vault and protected key files;</li>
+<li>configure optional recovery contacts;</li>
+<li>use private compartment keys with independent recipients.</li>
+</ul>
+<p>Key loss is permanent unless a matching recovery circle can recover the vault. Losing the vault file or enough
+contact shares also prevents recovery. Adding a recovery contact reissues shares but does not revoke old shares.</p>
+<p>Keep a current <code>.fsv</code> export, an independent owner key-file backup and the passphrase. Browser storage can be cleared;
+the request for persistent storage is not a backup.</p>
+<p>For the local workflow, see <a href="/docs/getting-started/">Getting started</a>, <a href="/docs/user-guide/">User guide</a> and
+<a href="/docs/security/">Security and architecture</a>.</p>
+<h2 id="hosted-evaluation">Hosted evaluation</h2>
+<p>The hosted process accepts opaque, client-signed objects and stores them in PostgreSQL. It may enforce account and
+compartment relationships, validate public fields and protect object operations, but it does not receive vault
+plaintext or the vault secret. Client cryptography remains responsible for encryption, decryption and signed history.</p>
+<p>The hosted process starts with explicit PostgreSQL and identity settings, exposes liveness and readiness endpoints,
+and supports an evaluation Compose deployment. The Compose stack is loopback-only and uses plain HTTP inside and
+outside the container network; public deployment requires external TLS termination and approved identity configuration.
+The static personal client is separate from the hosted API in this deployment.</p>
+<p>Identity and ownership are independent concepts:</p>
+<ul>
+<li><strong>Identity</strong> is who has signed in or which issuer/subject account is active.</li>
+<li><strong>Authorization</strong> controls whether that account may call a vault or compartment operation.</li>
+<li><strong>Decryption</strong> requires a vault or compartment key held by the client.</li>
+<li><strong>Ownership</strong> is established by the owner key and signed vault policy, not by a session or database account.</li>
+</ul>
+<p>A valid account session can therefore reach encrypted metadata or ciphertext for which it is authorized, without
+being able to read it. A stolen session does not recover key files or passphrases.</p>
+<h3 id="sharing-and-compartments">Sharing and compartments</h3>
+<p>The implemented hosted evaluation includes account, session and authorization state, compartment relationships,
+authenticated item operations and PostgreSQL persistence. Private compartment enrollment and revocation designs also
+exist in the client and specification, but public use must not assume a complete multi-user service.</p>
+<p>The operator should treat the following as incomplete or externally gated:</p>
+<ul>
+<li>full hosted conformance and relationship management;</li>
+<li>complete offline reconciliation and synchronization;</li>
+<li>hosted key-loss, owner-epoch and collaborator recovery ceremonies;</li>
+<li>independent security review;</li>
+<li>external production standby and RPO/RTO targets;</li>
+<li>real platform signing and publication authorization;</li>
+<li>production TLS, DNS, HSTS and approved IdP operations.</li>
+</ul>
+<p>The Phase 3 <a href="/docs/authorization/">authorization</a>, <a href="/docs/enrolment/">enrolment</a>, <a href="/docs/sync/">synchronization</a> and
+<a href="/docs/hosted-api/">hosted API</a> documents are draft designs unless an implementation guide or test evidence says otherwise.
+Their OpenAPI contract is api/vaultapi/openapi.yaml (not published on this site).</p>
+<h2 id="metadata-and-availability">Metadata and availability</h2>
+<p>Even when item bodies and names are encrypted, the hosted service can observe metadata such as account and relationship
+state, vault and compartment identifiers, item counts and size buckets, public keys, fingerprints, edit timing and
+operation history. It can also withhold, delay, roll back or corrupt service state. Cryptography protects contents
+against an observer but does not provide availability or an independent freshness anchor.</p>
+<p>Local and hosted item histories use sequences and generations rather than client clocks. A restored or forked service
+state can still require a warning or repair flow; a new device cannot independently prove which copy is newest without
+a previously observed head or external trust anchor.</p>
+<h2 id="key-loss-and-recovery">Key loss and recovery</h2>
+<p>The service cannot recreate an owner key, replace a passphrase or bypass key-file protection. Recovery contacts remain
+an offline, out-of-band process: contacts verify request fingerprints and release their shares without sending private
+key files or passphrases through the hosted service.</p>
+<p>For an owner-only hosted vault, loss of the owner key and passphrase, or loss of all viable recovery paths, can make
+the vault permanently inaccessible even though the hosted database retains ciphertext. Organization administrators
+do not gain cryptographic recovery authority.</p>
+<p>Collaboration can create a separate compartment-key responsibility: a removed or retired key does not make old copies,
+previously downloaded plaintext or already obtained compartment keys unreadable.</p>
+<h2 id="operating-choice">Operating choice</h2>
+<p>Use personal mode when:</p>
+<ul>
+<li>the device can keep protected key and vault files;</li>
+<li>the vault is primarily for one owner or recovery-circle holders;</li>
+<li>independent exports are the required backup boundary;</li>
+<li>no hosted service is needed.</li>
+</ul>
+<p>Use hosted evaluation only when:</p>
+<ul>
+<li>the operator has PostgreSQL and approved IdP/JWKS configuration;</li>
+<li>participants understand that identities and relationships do not supply decryption;</li>
+<li>operators retain database, audit and restore evidence;</li>
+<li>TLS and public deployment gates are separately approved;</li>
+<li>the work is intentionally outside production claims.</li>
+</ul>
+<p>For the evaluated deployment, configuration and container steps are in <a href="/docs/server/">Server and deployment</a>. For
+operator controls and recovery limits, see <a href="/docs/operational-controls/">Operational controls</a>. Backups do not recover
+lost client keys or passphrases.</p>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

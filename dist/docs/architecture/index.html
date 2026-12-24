@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Architecture — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        
+        <h1 id="internal-architecture">Internal architecture</h1>
+<p>This guide is a repository map for engineers. It links to the normative format, security and API references rather than
+duplicating them.</p>
+<p>ForeverSafe is a set of Go libraries and thin entry points used by a CLI, browser/Wasm client, Wails desktop wrapper,
+static web server and evaluation hosted service. Cryptography and plaintext stay in client processes. The hosted service
+stores and authorizes opaque objects; it is not production-ready and does not implement all of the design.</p>
+<h2 id="system-context">System context</h2>
+<pre><code class="language-text">+----------------------+       +----------------------+
+| Local CLI (`fs`)      |       | Browser / Wails UI   |
+| Go vault libraries    |       | JS + Go/Wasm worker  |
++----------+-----------+       +----------+-----------+
+           |                              |
+           | native .fsv / key files      | IndexedDB, downloads
+           v                              v
+      +-------------------------------------------+
+      | internal/vault, crypto, shamir, enc, heads|
+      +-------------------------------------------+
+
+Local browser: optional static server serves files only.
+
++----------------+  HTTPS/session/JWT  +-----------------------+
+| Hosted client  |--------------------&gt;| `foreversafe-hosted`  |
+| Browser/Wasm   |  opaque objects     | auth + authorization  |
++----------------+                     +----------+------------+
+                                                   |
+                                                   v
+                                            PostgreSQL
+                                            object state
+</code></pre>
+<p>The static <code>foreversafe-server</code> and hosted <code>foreversafe-hosted</code> are independent processes. The static server can run
+without hosted infrastructure and never writes vault state. Compose evaluation runs both behind separate loopback ports.</p>
+<h2 id="repository-map">Repository map</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Path</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cmd/fs/</code></td>
+<td>CLI entry point, key/recovery commands and terminal I/O</td>
+</tr>
+<tr>
+<td><code>cmd/foreversafe-wasm/</code></td>
+<td>Browser/Wasm API exposing vault operations to JavaScript</td>
+</tr>
+<tr>
+<td><code>cmd/foreversafe-server/</code></td>
+<td>Static web server entry point</td>
+</tr>
+<tr>
+<td><code>cmd/foreversafe-hosted/</code></td>
+<td>Hosted process, configuration, auth middleware and lifecycle</td>
+</tr>
+<tr>
+<td><code>cmd/foreversafe-pin/</code></td>
+<td>Integrity-pin generation and verification</td>
+</tr>
+<tr>
+<td><code>internal/app/</code></td>
+<td>Client sessions and application orchestration</td>
+</tr>
+<tr>
+<td><code>internal/vault/</code></td>
+<td>Vault formats, compartments, items and verification</td>
+</tr>
+<tr>
+<td><code>internal/crypto/</code></td>
+<td>Cryptographic primitives and key-file operations</td>
+</tr>
+<tr>
+<td><code>internal/enc/</code>, <code>internal/shamir/</code></td>
+<td>Encoding and recovery-share implementation</td>
+</tr>
+<tr>
+<td><code>internal/heads/</code>, <code>internal/storage/</code></td>
+<td>Rollback/freshness state and local file storage</td>
+</tr>
+<tr>
+<td><code>internal/auth/</code>, <code>internal/authz/</code></td>
+<td>Hosted identity, sessions and authorization</td>
+</tr>
+<tr>
+<td><code>internal/hosted/</code></td>
+<td>Hosted object store, PostgreSQL, migrations and restore fencing</td>
+</tr>
+<tr>
+<td><code>internal/sync/</code></td>
+<td>Offline queue and resynchronization primitives</td>
+</tr>
+<tr>
+<td><code>internal/webserver/</code></td>
+<td>Static server configuration, security headers and telemetry</td>
+</tr>
+<tr>
+<td><code>internal/recordchain/</code></td>
+<td>Signed event-chain implementation</td>
+</tr>
+<tr>
+<td><code>api/*/openapi.yaml</code></td>
+<td>HTTP contract sources and generated API code</td>
+</tr>
+<tr>
+<td><code>web/</code></td>
+<td>Browser UI, Wasm worker, sync client and pinned WDS assets</td>
+</tr>
+<tr>
+<td><code>desktop/</code></td>
+<td>Wails wrapper and native save bridge</td>
+</tr>
+<tr>
+<td><code>test/browser/</code>, <code>test/</code></td>
+<td>Browser, desktop, deployment and release integration checks</td>
+</tr>
+<tr>
+<td><code>scripts/</code>, <code>Makefile</code></td>
+<td>Build, smoke, recovery and release automation</td>
+</tr>
+<tr>
+<td><code>docs/</code></td>
+<td>Maintained formats, guides and project specification</td>
+</tr>
+</tbody>
+</table>
+<p>Generated Go API code is committed under <code>api/*/api.gen.go</code>; edit the OpenAPI source and run the repository generation
+target or tool flow rather than editing generated code. Generated browser and Wasm assets are built through <code>make web</code>.</p>
+<h2 id="local-vault-flow">Local vault flow</h2>
+<pre><code class="language-text">+-------------+  key/passphrase  +----------------+
+| User        |-----------------&gt;| Key file       |
++------+------+                  +-------+--------+
+       |                                 |
+       v                                 v
++-----------------------------------------------+
+| Browser UI / CLI / desktop / Wasm worker      |
+| internal/app -&gt; internal/vault -&gt; internal/crypto |
++----------------------+------------------------+
+                       |
+              verify, encrypt, sign
+                       |
+       +---------------+----------------+
+       v                                v
+  .fsv vault file                 local profile
+  (export/backup)                 IndexedDB/WebView
+</code></pre>
+<p>The CLI calls <code>internal/app</code>, <code>internal/vault</code>, <code>internal/storage</code>, <code>internal/heads</code> and the cryptographic packages
+directly. Browser and desktop UI code calls the Wasm module through <code>web/worker.js</code> and <code>web/api.js</code>; the Wasm module
+wraps the same Go packages.</p>
+<p>The desktop wrapper adds only a native file-save bridge. It does not own vault decryption. A browser and desktop profile
+are independent; <code>.fsv</code> and key files are the portable boundary.</p>
+<p>Representatives:</p>
+<ul>
+<li>CLI operation: <code>cmd/fs/cli.go</code> -&gt; <code>internal/vault</code> / <code>internal/storage</code>;</li>
+<li>Browser operation: <code>web/api.js</code> -&gt; <code>web/worker.js</code> -&gt; <code>cmd/foreversafe-wasm</code>;</li>
+<li>Desktop save: UI -&gt; prepared bytes -&gt; <code>desktop/App.SaveFile</code> -&gt; native dialog.</li>
+</ul>
+<p>Tests for these paths live beside the packages, in <code>test/browser/</code> and in <code>desktop/</code>.</p>
+<h2 id="hosted-architecture">Hosted architecture</h2>
+<pre><code class="language-text">+-------------+    TLS, bearer or __Host session    +--------------------------+
+| Browser     |------------------------------------&gt;| foreversafe-hosted       |
+| Wasm worker | opaque object PUT/GET              | auth + JWT/CSRF boundary |
++------+------+                                     +------------+-------------+
+       |                                                         |
+       | decrypt/verify locally                                  v
+       v                                                   authz Store
++-------------+                                                   |
+| Vault keys  |                                                   v
++-------------+                                            PostgreSQL
+                                                   objects, versions,
+                                                   relationships,
+                                                   change/audit state
+</code></pre>
+<p><code>foreversafe-hosted</code> loads explicit PostgreSQL and identity configuration, migrates the database and serves a strict
+vault API. Authentication is separate from vault ownership:</p>
+<ul>
+<li>a bearer JWT or browser session identifies an account;</li>
+<li>authorization checks the account and relationship;</li>
+<li>the client uses compartment and owner keys to seal or open opaque objects;</li>
+<li>the service never receives plaintext or a vault passphrase.</li>
+</ul>
+<p>The main hosted packages are:</p>
+<ul>
+<li><code>internal/auth</code>: account, session and IdP/JWKS authentication;</li>
+<li><code>internal/authz</code>: relationships and authorization policy;</li>
+<li><code>internal/hosted</code>: object, version, change-feed and restore behavior;</li>
+<li><code>api/vaultapi</code>: strict generated controller and HTTP contract;</li>
+<li><code>internal/hosted/migrations/</code>: PostgreSQL schema.</li>
+</ul>
+<p>The hosted process is an evaluation implementation. The API contract and design documents describe additional sharing,
+owner-epoch and offline behavior that is incomplete or explicitly unavailable. Status decisions live in
+<a href="/docs/hosted-api/">hosted-api.md</a>, <a href="/docs/enrolment/">enrolment.md</a>, <a href="/docs/sync/">sync.md</a> and the implementation evidence in
+the project specification.</p>
+<h2 id="representative-hosted-data-flow">Representative hosted data flow</h2>
+<ol>
+<li>A browser creates a local IdP session or presents a bearer JWT.</li>
+<li>The hosted process maps identity to an active account.</li>
+<li>The vault API checks account and compartment relationship state.</li>
+<li>The browser validates and opens a vault or compartment with a local key.</li>
+<li>Item operations are sealed by the client and sent as opaque bodies.</li>
+<li>PostgreSQL commits object/version/change metadata atomically where supported.</li>
+<li>The client verifies the returned history and refreshes its local head.</li>
+</ol>
+<p>No service code can decrypt those bodies. Account takeover can expose metadata and ciphertext but does not supply
+vault keys or passphrases.</p>
+<h2 id="trust-boundaries">Trust boundaries</h2>
+<pre><code class="language-text">Trusted in current client process:
+  passphrase, key material, decrypted plaintext, local session
+          |
+          | exported opaque or encrypted artifacts
+          v
+Separate portable boundary:
+  .fsv vault files, key files, public fingerprints, recovery shares
+          |
+          v
+Evaluation hosted boundary:
+  account identity, opaque ciphertext, public keys, metadata,
+  relationships, audit/change state
+          |
+          v
+Operator boundary:
+  PostgreSQL, auth snapshots, logs, backups, restore state
+</code></pre>
+<p>Important residuals:</p>
+<ul>
+<li>the static origin can replace all browser code and defeat confidentiality;</li>
+<li>browser/Wasm memory and device malware remain in scope;</li>
+<li>key files and passphrases are user-managed;</li>
+<li>hosted metadata, identifiers, item counts and timing remain observable;</li>
+<li>old vault copies, old compartment keys and previously disclosed plaintext can outlive revocation;</li>
+<li>a new or restored device cannot independently prove freshness without saved heads or an external trust anchor;</li>
+<li>Compose TLS and public IdP setup are external evaluation prerequisites.</li>
+</ul>
+<p>See <a href="/docs/security/">security.md</a> and <a href="/docs/threat-model/">threat-model.md</a> for the complete residual-risk model.</p>
+<h2 id="storage-and-persistence">Storage and persistence</h2>
+<p>Personal storage:</p>
+<ul>
+<li>browser/WebView profile: IndexedDB and local vault/key state;</li>
+<li>CLI: <code>.fsv</code>, key files and configurable heads state;</li>
+<li>desktop: prepared bytes and native destination selected by the user;</li>
+<li>exports: user-managed <code>.fsv</code>, owner key and recovery artifacts.</li>
+</ul>
+<p>Hosted storage:</p>
+<ul>
+<li>PostgreSQL: object bodies, versions, relationships, change/feed and audit state;</li>
+<li>auth directory: account, session and authorization snapshots;</li>
+<li>PostgreSQL volume <code>pgdata</code>;</li>
+<li>auth volume <code>hosted-auth</code>.</li>
+</ul>
+<p>Database, auth-volume and client-key recovery are separate. A PostgreSQL restore does not restore a lost passphrase or
+key file. Restore fencing is described in <a href="/docs/operations/">operations.md</a>.</p>
+<h2 id="build-and-test-surfaces">Build and test surfaces</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Change area</th>
+<th>Primary command or test</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Go build and binaries</td>
+<td><code>make build</code></td>
+</tr>
+<tr>
+<td>Pinned browser bundle</td>
+<td><code>make web</code>, <code>make verify-release</code></td>
+</tr>
+<tr>
+<td>All Go tests</td>
+<td><code>make test</code></td>
+</tr>
+<tr>
+<td>Race and hosted verification</td>
+<td><code>make hosted-verification</code></td>
+</tr>
+<tr>
+<td>Hosted container smoke</td>
+<td><code>make hosted-smoke</code></td>
+</tr>
+<tr>
+<td>Restore/recovery exercise</td>
+<td><code>make recovery-exercise</code></td>
+</tr>
+<tr>
+<td>Desktop bundle</td>
+<td><code>make desktop</code></td>
+</tr>
+<tr>
+<td>Browser suite</td>
+<td><code>go test -count=1 ./test/browser</code></td>
+</tr>
+<tr>
+<td>Desktop tests</td>
+<td><code>go test -count=1 ./desktop</code></td>
+</tr>
+<tr>
+<td>Release candidate</td>
+<td><code>make release-candidate</code>, <code>make verify-release-candidate CANDIDATE=...</code></td>
+</tr>
+</tbody>
+</table>
+<p>Read package and test files next to the implementation. For HTTP behavior, start with:</p>
+<ul>
+<li><code>api/vaultapi/openapi.yaml</code>;</li>
+<li><code>api/vaultapi/controller.go</code>;</li>
+<li><code>api/vaultapi/controller_test.go</code>;</li>
+<li><code>internal/hosted/</code>.</li>
+</ul>
+<p>For cryptographic and vault behavior, start with <code>internal/vault/</code>, <code>internal/crypto/</code>, <code>internal/shamir/</code>,
+<code>internal/recordchain/</code> and their adjacent tests.</p>
+<h2 id="unsupported-or-unverified-paths">Unsupported or unverified paths</h2>
+<p>The repository contains implementation and design work, but the following remain unsupported as production claims:</p>
+<ul>
+<li>Windows, Linux and Intel-macOS native desktop runtime;</li>
+<li>hosted production standby, RPO/RTO and PITR;</li>
+<li>independent security review;</li>
+<li>real platform signing and notarization;</li>
+<li>public hosted SaaS or a production TLS/DNS deployment;</li>
+<li>publication of a licensing or release authority not present in this workspace.</li>
+</ul>
+<p>These boundaries are tracked in <a href="/docs/desktop-runtime-matrix/">desktop-runtime-matrix.md</a>,
+<a href="/docs/release-security/">release-security.md</a>, <a href="/docs/operations/">operations.md</a> and spec.md (not published on this site).</p>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

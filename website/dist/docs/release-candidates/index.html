@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Release candidates — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        
+        <h1 id="release-candidates">Release candidates</h1>
+<p>Build a UAT release candidate from the current source and the checked-in WDS snapshot:</p>
+<pre><code class="language-sh">make release-candidate
+</code></pre>
+<p>Set an explicit label/version when needed:</p>
+<pre><code class="language-sh">OUT=release-candidates/uat-20261221 ./scripts/build-release.sh uat-20261221
+</code></pre>
+<p>The recipe rebuilds the pinned web bundle, native binaries, cross-built CLI binaries and the macOS app when
+running on macOS/arm64. If Podman is available and the engine is running, it also builds and saves hosted and static
+container images. It does not publish or sign artifacts and it never changes UAT status to production.</p>
+<p>Every candidate includes:</p>
+<ul>
+<li><code>artifacts/SHA256SUMS</code></li>
+<li><code>provenance/provenance.txt</code></li>
+<li><code>provenance/platform-matrix.md</code></li>
+<li><code>provenance/host.txt</code></li>
+<li><code>provenance/go-env.txt</code></li>
+<li><code>provenance/container-status.txt</code> when containers are unavailable</li>
+</ul>
+<p>Verify checksums independently:</p>
+<pre><code class="language-sh">make verify-release-candidate CANDIDATE=release-candidates/uat-20261221
+</code></pre>
+<p>Windows artifacts are cross-build checks only. A Windows runtime and TASK-014 storage test are required before
+Windows support may be claimed. macOS artifacts are ad-hoc-signed local builds until a protected production signing
+identity and notarization workflow exist. Container availability is recorded explicitly rather than inferred.</p>
+<p>Maintainers preparing or reheating a release should follow the
+Maintainer release runbook (not published on this site).</p>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

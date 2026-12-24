@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Security overview — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        
+        <h1 id="security-and-architecture">Security and architecture</h1>
+<p>This is a technical overview of the implemented v1 design, not an assurance or audit report. <strong>ForeverSafe and its
+cryptography have not been independently audited.</strong> The threat model and format specification contain further
+details; where design and implementation differ, the implementation and verified tests describe current behaviour.</p>
+<h2 id="architecture-and-trust-boundaries">Architecture and trust boundaries</h2>
+<pre><code class="language-text">Desktop WebView or browser                         CLI
+  HTML + JavaScript                                 Go
+        |                                            |
+  Go Wasm worker  ---------------------&gt;  vault and cryptography libraries
+        |
+  local IndexedDB profile &lt;----&gt; exported .fsv and protected key files
+        |
+  Wails desktop: native save dialog for prepared bytes
+</code></pre>
+<p>In the graphical client, cryptographic operations and unlocked vault state run in a Go WebAssembly worker on the
+user's device. The interface handles inputs, displays plaintext on request, and manages local storage and files.
+The desktop wrapper embeds the web assets; its native save bridge writes prepared bytes to a destination selected in
+the system dialog. It does not expose vault operations to JavaScript. The CLI runs the Go libraries locally.</p>
+<p>The optional local web server serves static assets and has no vault storage or share relay. It is not a security
+boundary against compromised code delivery: a malicious server able to replace the page can supply code that steals
+secrets. Desktop and browser profiles are independent; neither is an external backup. See
+<a href="/docs/server/">server.md</a> for the CSP, asset pins, server settings and their limitations.</p>
+<h2 id="cryptographic-suite">Cryptographic suite</h2>
+<p>The formats select a fixed suite, with no user-facing algorithm negotiation:</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Purpose</th>
+<th>Design</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Vault secret</td>
+<td>A fresh 32-byte random secret per vault, generated using Go's <code>crypto/rand</code>.</td>
+</tr>
+<tr>
+<td>Content encryption</td>
+<td>HKDF-SHA256 derives a content key from the secret and vault ID; XChaCha20-Poly1305 authenticates and encrypts the padded whole-vault content with a fresh 24-byte nonce.</td>
+</tr>
+<tr>
+<td>Owner access</td>
+<td>HPKE base mode wraps the vault secret to the owner's ML-KEM-768 public key, using HKDF-SHA256 and ChaCha20-Poly1305.</td>
+</tr>
+<tr>
+<td>Recovery</td>
+<td>Optional Shamir sharing over GF(2^8); each share is HPKE-wrapped to its contact's ML-KEM-768 key.</td>
+</tr>
+<tr>
+<td>Key files</td>
+<td>Argon2id derives a key from the passphrase; XChaCha20-Poly1305 protects the private-key seeds. Current defaults are 64 MiB, 3 iterations and 4 lanes, with a random salt.</td>
+</tr>
+<tr>
+<td>Audit</td>
+<td>ML-DSA-65 signs events chained with SHA-256; HMAC-SHA256 proofs bind owner replacement to knowledge of the vault secret.</td>
+</tr>
+</tbody>
+</table>
+<p>The Shamir implementation is project code and has not been independently reviewed. A strong passphrase matters:
+an attacker with a protected key file can attempt offline guesses. The format defines key derivation, domain
+separation, associated data, encodings and limits in <a href="/docs/format/">format.md</a>.</p>
+<h2 id="recovery-and-identity">Recovery and identity</h2>
+<p>Recovery is disabled for an owner-only vault. When configured, a policy requires between 2 and 16 distinct contacts,
+with a threshold between 2 and the number of contacts. The owner normally uses their own key and passphrase; recovery
+instead needs a matching vault file and threshold of contacts. The contacts use their protected private keys to
+unwrap shares and return them encrypted to a one-time recovery public key.</p>
+<p>Share wrapping binds the vault ID, share set, slot and policy; returned shares also bind the request and recovery
+key. There is no per-share verifiable secret sharing: an incorrect set fails content authentication but does not
+identify the bad share. With extra usable replies, recovery can try other threshold-sized subsets.</p>
+<p>Neither contact enrollment nor recovery requests have automatic authenticated identity or an authenticated key
+exchange. Users must verify contact public-key fingerprints and recovery-request fingerprints through a separately
+established trusted channel. A matching fingerprint alone does not establish a person's identity. A threshold of
+colluding or compromised contacts with the vault file can recover it.</p>
+<h2 id="integrity-history-and-metadata">Integrity, history and metadata</h2>
+<p>The file holds the encrypted content, owner and recovery public information, wrapped shares and a signed audit chain.
+Contact names and public keys and open-compartment names and item values are inside the main encrypted content.
+Phase 2 private compartments use separate padded 4 KiB XChaCha20-Poly1305 records and DEKs. Private item names,
+values, kinds, MIME values, counts and timestamps are not plaintext in the private record or outer file. The outer
+file can reveal private compartment UUIDs, open/private mode, record and slot counts, ciphertext bucket lengths,
+public-key fingerprints and audit metadata. Compartment key holders can read and edit only their authorised private
+record; owner sessions can read and edit open and private compartments.</p>
+<p>Verification checks the signed hash chain and its relationship to the current encrypted content. Public verification
+cannot verify the secret-dependent proof of an owner replacement; a secret holder can. A complete older valid vault
+can pass verification: local clients remember previously seen heads and warn about rollback or divergent history,
+but a new device or lost tracking state cannot establish freshness. Timestamps come from the client clock; there is
+no independent timestamping.</p>
+<h2 id="changing-contacts-and-rotation">Changing contacts and rotation</h2>
+<p>Adding a recovery contact re-splits the existing secret and reissues wrapped shares. This is not revocation: old
+shares and older vault copies remain usable together. Vault-secret rotation generates a new secret, reseals content
+and reissues shares. It also rewraps private compartment owner access and preserves recipient slots. Recovery creates
+new owner keys but does not by itself revoke previous recovery shares.</p>
+<p>Removing a Phase 2 compartment recipient generates a new compartment DEK, reseals only that private record and
+rewraps it for the owner and remaining recipients. The removed key cannot open the new record. It can still open old
+vault copies, old record ciphertext and any plaintext or DEK it previously obtained. Adding a key does not reseal
+the record. Key loss, offline copies and sharing of plaintext remain outside the revocation guarantee.</p>
+<h2 id="limits-and-operational-risks">Limits and operational risks</h2>
+<ul>
+<li>Malware, malicious browser extensions, compromised operating systems and an attacker controlling the delivered
+application can read secrets while in use. CSP and asset integrity pins are defence in depth, not a substitute for
+a trusted build and device; pins delivered in the same page do not stop wholesale page replacement.</li>
+<li>Key and plaintext memory clearing is best effort. Go, the browser, the operating system and the clipboard may
+retain copies. Locking reduces exposure but cannot guarantee erasure.</li>
+<li>Local storage may be cleared or unavailable; persistent-storage requests can fail. Users must maintain current
+vault and key backups. Without an owner key and passphrase or a viable recovery circle, access is lost.</li>
+<li>Current desktop packages are UAT builds, not signed releases. Desktop startup, storage, network and platform
+behaviour still need the verification recorded in TASK-028 (not published on this site); do not
+interpret a successful cross-build as Windows runtime verification.</li>
+<li>Browser and desktop release controls, signing and compromise response are specified in
+<a href="/docs/release-security/">Release and update security</a>.</li>
+<li>No production-hosted multi-user service, independent timestamping, complete authenticated contact exchange or
+automatic external backup is established. An evaluation hosted process exists for local and container testing; it
+must not be treated as a production service.</li>
+</ul>
+<h2 id="further-review">Further review</h2>
+<ul>
+<li><a href="/docs/format/">File format and cryptographic inputs</a></li>
+<li><a href="/docs/threat-model/">Threat model and residual risks</a></li>
+<li><a href="/docs/wasm-api/">Wasm API</a> and <a href="/docs/server/">local server security</a></li>
+<li><a href="/docs/browser-tests/">Browser test approach</a> and the current specification and phase index (not published on this site)</li>
+</ul>
+<p>Tests can demonstrate specified behaviour, not prove security. Pending hardening and verification are tracked in the
+specification; no audit, formal proof or certification is claimed.</p>
+<h2 id="report-a-security-issue">Report a security issue</h2>
+<p>Do not publish a live secret, key, passphrase, request body or recoverable plaintext in a public issue or report.
+There is no configured security disclosure email or verified GitHub Security Advisory contact in this workspace.
+Before public disclosure, report the finding to the repository maintainer or approved owner through a private
+channel. Include reproduction steps, affected source revision and artifact, expected/observed behavior, impact and
+suggested mitigation without including exploitable secret material.</p>
+<p>Until a private disclosure channel is published, treat the release as UAT and do not send sensitive findings through
+public project issue trackers.</p>
+<h2 id="production-gates">Production gates</h2>
+<p>The following external and technical gates are not met by UAT evidence:</p>
+<ul>
+<li>independent security review and cryptographic audit;</li>
+<li>approved Apple, Authenticode or package signing identities;</li>
+<li>Windows runtime storage-lock evidence;</li>
+<li>Linux and Intel-macOS desktop runtime evidence;</li>
+<li>approved publication and distribution authority;</li>
+<li>production TLS, DNS, HSTS and external IdP operations;</li>
+<li>infrastructure RPO/RTO and real standby/PITR evidence.</li>
+</ul>
+<p>Do not describe the project or any artifact as production-ready, certified or independently verified until those
+gates are satisfied. Release candidates remain UAT unless their recorded evidence says otherwise.</p>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

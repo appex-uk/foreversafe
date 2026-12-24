@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Downloads — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a>
+      <a class="wds-sidenav-link" href="/docs/" aria-current="page"><wds-icon name="file" size="15"></wds-icon>Documentation</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page">
+        <header class="website-page-header"><span class="wds-badge wds-badge--warning">No public download published</span><h1>Downloads</h1><p>Build locally or use a locally verified UAT candidate. Publication, platform signing and download authority remain separate gates.</p></header>
+        <div class="website-download">
+          <article class="wds-card"><div class="wds-card-header"><span class="wds-card-title">macOS arm64</span><span class="wds-badge wds-badge--warning">UAT build only</span></div><div class="wds-card-body"><p>Ad-hoc local build. Not notarized or production-signed.</p><a class="wds-btn wds-btn--secondary wds-btn--sm" href="/docs/">Build and verify locally</a></div></article>
+          <article class="wds-card"><div class="wds-card-header"><span class="wds-card-title">Windows amd64</span><span class="wds-badge wds-badge--neutral">Unavailable</span></div><div class="wds-card-body"><p>Cross-build only. Native Windows runtime and storage-lock evidence remain required.</p></div></article>
+          <article class="wds-card"><div class="wds-card-header"><span class="wds-card-title">Linux desktop</span><span class="wds-badge wds-badge--neutral">Unavailable</span></div><div class="wds-card-body"><p>Native desktop runtime evidence is not available.</p></div></article>
+          <article class="wds-card"><div class="wds-card-header"><span class="wds-card-title">Local source build</span><span class="wds-badge wds-badge--success">Available</span></div><div class="wds-card-body"><pre><code>make build
+make verify-release
+make run</code></pre></div></article>
+        </div>
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

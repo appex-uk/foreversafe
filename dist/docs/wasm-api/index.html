@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wasm API — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        
+        <h1 id="wasm-client-api">Wasm client API</h1>
+<p><code>cmd/foreversafe-wasm</code> compiles the vault operations to <code>globalThis.foreversafe</code>. All cryptography runs inside the
+module. Build and test:</p>
+<pre><code>GOOS=js GOARCH=wasm go build -o foreversafe.wasm ./cmd/foreversafe-wasm
+go test ./cmd/foreversafe-wasm          # runs the module under Node (needs node on PATH)
+</code></pre>
+<p>The module is about 6.4 MB (1.8 MB gzipped). Load it with Go's <code>wasm_exec.js</code> (<code>$(go env GOROOT)/lib/wasm/wasm_exec.js</code>):</p>
+<pre><code class="language-js">const go = new Go();
+globalThis.onForeverSafeReady = () =&gt; { /* globalThis.foreversafe is usable */ };
+const { instance } = await WebAssembly.instantiateStreaming(fetch(&quot;foreversafe.wasm&quot;), go.importObject);
+go.run(instance); // does not return
+</code></pre>
+<p>The web client does not load the module this way. Its Worker (<code>web/worker.js</code>) waits for an <code>init</code> message carrying
+the SHA-256 that <code>foreversafe.wasm</code> must have (pinned in <code>index.html</code>, see <a href="/docs/server/#page-integrity">server.md</a>),
+hashes the downloaded bytes, refuses to run on a mismatch and instantiates exactly the bytes it hashed.</p>
+<h2 id="conventions">Conventions</h2>
+<ul>
+<li>Every function takes one options object and returns an object: <code>{ ok: true, ... }</code> or
+<code>{ ok: false, code, error }</code>. Nothing is thrown.</li>
+<li>Binary values (vault files, key files, requests, shares, document bytes) are <code>Uint8Array</code>. Passphrases and item values
+may be a <code>string</code> or a <code>Uint8Array</code>. Public keys are unpadded base64url strings. Fingerprints are lowercase hex.</li>
+<li>A call runs to completion on the calling thread. Argon2id (64 MiB) costs a few hundred milliseconds, so load the
+module in a Web Worker and talk to it with <code>postMessage</code>.</li>
+<li>Operations that change a vault return its new bytes in <code>vault</code>. <strong>The caller persists them</strong>; the module keeps no
+vault on disk. Offer a backup after every change (decision Q-13).</li>
+<li>Optional <code>now</code> (Unix seconds) overrides the clock, for tests.</li>
+<li><code>session</code> and <code>offer</code> are opaque numeric handles. Call <code>lock</code> or <code>closeShare</code> when done; this zeroises secrets
+on a best-effort basis.</li>
+</ul>
+<h2 id="functions">Functions</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Function</th>
+<th>Options</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>version()</code></td>
+<td></td>
+<td><code>formatVersion</code>, <code>kem</code>, <code>signature</code>, <code>aead</code>, <code>kdf</code>, <code>minPassphrase</code></td>
+</tr>
+<tr>
+<td><code>generateContactKey</code></td>
+<td><code>passphrase</code></td>
+<td><code>keyFile</code>, <code>publicKey</code>, <code>fingerprint</code></td>
+</tr>
+<tr>
+<td><code>generateCompartmentKey</code></td>
+<td><code>passphrase</code></td>
+<td><code>keyFile</code>, <code>kemPublic</code>, <code>sigPublic</code>, <code>fingerprint</code></td>
+</tr>
+<tr>
+<td><code>fingerprint</code></td>
+<td><code>publicKey</code> (pasted text)</td>
+<td><code>fingerprint</code>; <code>invalid_input</code> if it is not an ML-KEM-768 public key</td>
+</tr>
+<tr>
+<td><code>createVault</code></td>
+<td><code>threshold</code>, <code>contacts: [{label, publicKey}]</code>, <code>passphrase</code>, <code>now?</code></td>
+<td><code>vault</code>, <code>ownerKeyFile</code>, <code>session</code>, <code>policy</code>, <code>contacts</code>, <code>items</code>, <code>compartments</code></td>
+</tr>
+<tr>
+<td><code>unlock</code></td>
+<td><code>vault</code>, <code>keyFile</code>, <code>passphrase</code>, <code>now?</code></td>
+<td><code>session</code>, <code>policy</code>, <code>contacts</code>, <code>items</code>, <code>compartments</code>, <code>itemLayout</code>, <code>migrated</code>, and <code>vault</code> when migrated</td>
+</tr>
+<tr>
+<td><code>lock</code></td>
+<td><code>session</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>listItems</code></td>
+<td><code>session</code></td>
+<td><code>items: [{id, compartmentId, name, kind, mime, modified}]</code></td>
+</tr>
+<tr>
+<td><code>getItem</code></td>
+<td><code>session</code>, <code>name</code>, <code>compartmentId?</code></td>
+<td><code>kind</code>, <code>mime</code>, <code>data</code>, and <code>text</code> for non-documents</td>
+</tr>
+<tr>
+<td><code>putItem</code></td>
+<td><code>session</code>, <code>name</code>, <code>value</code>, <code>compartmentId?</code>, <code>kind?</code> (<code>password</code>), <code>mime?</code>, <code>replace?</code>, <code>now?</code></td>
+<td><code>vault</code>, <code>items</code></td>
+</tr>
+<tr>
+<td><code>removeItem</code></td>
+<td><code>session</code>, <code>name</code>, <code>compartmentId?</code>, <code>now?</code></td>
+<td><code>vault</code>, <code>items</code></td>
+</tr>
+<tr>
+<td><code>renameItem</code></td>
+<td><code>session</code>, <code>oldName</code>, <code>newName</code>, <code>compartmentId?</code>, <code>now?</code></td>
+<td><code>vault</code>, <code>items</code></td>
+</tr>
+<tr>
+<td><code>createCompartment</code></td>
+<td><code>session</code>, <code>name</code>, <code>description?</code>, <code>private?</code>, <code>now?</code></td>
+<td><code>vault</code>, <code>compartments</code>, <code>items</code>, <code>policy</code>, <code>contacts</code></td>
+</tr>
+<tr>
+<td><code>renameCompartment</code></td>
+<td><code>session</code>, <code>compartmentId</code>, <code>name</code>, <code>now?</code></td>
+<td><code>vault</code>, <code>compartments</code>, <code>items</code>, <code>policy</code>, <code>contacts</code></td>
+</tr>
+<tr>
+<td><code>moveItem</code></td>
+<td><code>session</code>, <code>name</code>, <code>fromCompartmentId</code>, <code>toCompartmentId</code>, <code>now?</code></td>
+<td><code>vault</code>, <code>items</code></td>
+</tr>
+<tr>
+<td><code>listPrivateRecipients</code></td>
+<td><code>session</code>, <code>compartmentId</code></td>
+<td><code>recipients</code>, <code>policy</code></td>
+</tr>
+<tr>
+<td><code>addPrivateRecipient</code></td>
+<td><code>session</code>, <code>compartmentId</code>, <code>kemPublic</code>, <code>sigPublic</code>, <code>now?</code></td>
+<td><code>vault</code>, <code>added</code></td>
+</tr>
+<tr>
+<td><code>revokePrivateRecipient</code></td>
+<td><code>session</code>, <code>compartmentId</code>, <code>slotIndex</code>, <code>policy</code>, <code>now?</code></td>
+<td><code>vault</code></td>
+</tr>
+<tr>
+<td><code>unlockScoped</code></td>
+<td><code>vault</code>, <code>keyFile</code>, <code>passphrase</code>, <code>compartmentId</code>, <code>slotIndex</code>, <code>now?</code></td>
+<td><code>session</code>, <code>compartment</code>, <code>items</code></td>
+</tr>
+<tr>
+<td><code>lockScoped</code></td>
+<td><code>session</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>listScopedItems</code></td>
+<td><code>session</code></td>
+<td><code>items</code></td>
+</tr>
+<tr>
+<td><code>getScopedItem</code></td>
+<td><code>session</code>, <code>name</code></td>
+<td><code>kind</code>, <code>mime</code>, <code>data</code>, and <code>text</code> for non-documents</td>
+</tr>
+<tr>
+<td><code>putScopedItem</code></td>
+<td><code>session</code>, <code>name</code>, <code>value</code>, <code>kind?</code>, <code>mime?</code>, <code>replace?</code>, <code>now?</code></td>
+<td><code>vault</code></td>
+</tr>
+<tr>
+<td><code>removeScopedItem</code></td>
+<td><code>session</code>, <code>name</code>, <code>now?</code></td>
+<td><code>vault</code></td>
+</tr>
+<tr>
+<td><code>rotateVault</code></td>
+<td><code>session</code>, <code>removed: [label]</code>, <code>threshold?</code>, <code>now?</code></td>
+<td><code>vault</code>, <code>policy</code>, <code>contacts</code>, <code>items</code></td>
+</tr>
+<tr>
+<td><code>listContacts</code></td>
+<td><code>session</code></td>
+<td><code>policy</code>, <code>contacts: [{index, label, fingerprint}]</code></td>
+</tr>
+<tr>
+<td><code>addContact</code></td>
+<td><code>session</code>, <code>label</code>, <code>publicKey</code>, <code>threshold?</code>, <code>now?</code></td>
+<td><code>vault</code>, <code>policy</code>, <code>contacts</code>, <code>added</code></td>
+</tr>
+<tr>
+<td><code>configureRecovery</code></td>
+<td><code>session</code>, <code>contacts: [{label, publicKey}]</code>, <code>threshold</code>, <code>now?</code></td>
+<td><code>vault</code>, <code>policy</code>, <code>contacts</code>; only for a vault without recovery contacts</td>
+</tr>
+<tr>
+<td><code>vaultBytes</code></td>
+<td><code>session</code></td>
+<td><code>vault</code></td>
+</tr>
+<tr>
+<td><code>listAuditHistory</code></td>
+<td><code>session</code></td>
+<td><code>events</code> with root event sequence, time and type, plus encrypted-content metadata when recorded; never item values</td>
+</tr>
+<tr>
+<td><code>verifyVault</code></td>
+<td><code>vault</code>, <code>seenSeq?</code> and <code>seenHead?</code> (a head accepted before)</td>
+<td><code>vaultId</code>, <code>policy</code>, <code>events</code>, <code>head</code>, <code>headSeq</code>, <code>unproven</code>, <code>history</code></td>
+</tr>
+<tr>
+<td><code>recoveryRequest</code></td>
+<td><code>vault</code>, <code>passphrase</code>, <code>now?</code></td>
+<td><code>request</code>, <code>keyFile</code>, <code>fingerprint</code>, <code>vaultId</code>, <code>policy</code></td>
+</tr>
+<tr>
+<td><code>openShare</code></td>
+<td><code>vault</code>, <code>keyFile</code>, <code>passphrase</code>, <code>request</code></td>
+<td><code>offer</code>, <code>details: {vaultId, index, policy, requestFingerprint}</code></td>
+</tr>
+<tr>
+<td><code>releaseShare</code></td>
+<td><code>offer</code></td>
+<td><code>share</code></td>
+</tr>
+<tr>
+<td><code>closeShare</code></td>
+<td><code>offer</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>recover</code></td>
+<td><code>vault</code>, <code>request</code>, <code>keyFile</code>, <code>keyPassphrase</code>, <code>shares: [Uint8Array]</code>, <code>newPassphrase</code>, <code>now?</code></td>
+<td><code>vault</code>, <code>ownerKeyFile</code>, <code>session</code>, <code>usable</code>, <code>returned</code>, <code>policy</code>, <code>contacts</code>, <code>items</code>, <code>compartments</code>, <code>migrated</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>policy</code> is <code>{threshold, total, shareSet}</code>. Create an owner-only vault with <code>threshold: 0, contacts: []</code>;
+recovery requests fail with <code>no_recovery</code> until at least two contacts are configured together. Older app versions
+cannot read this policy. <code>verifyVault</code> needs no key. The chain alone cannot reveal a rollback to an
+older complete copy, so the page remembers the highest <code>headSeq</code> and <code>head</code> per <code>vaultId</code> and passes them back as
+<code>seenSeq</code> and <code>seenHead</code>; <code>history</code> is then <code>new</code> (nothing seen), <code>same</code>, <code>extends</code>, <code>rollback</code> (shorter than what was
+seen) or <code>fork</code> (a different event where the seen head was). It is never an error: the page decides what to do (T-13).</p>
+<p>A contact <strong>must</strong> show <code>details</code> to a human and get an out-of-band confirmation before calling <code>releaseShare</code>.
+<code>recover</code> writes a new vault and owner key file and leaves the original untouched.</p>
+<p><code>compartments</code> entries contain <code>id</code>, <code>name</code>, <code>description</code> and <code>created</code> (Unix seconds). If <code>unlock</code> reports
+<code>migrated: true</code>, its returned <code>vault</code> must be saved using the same history checks as other writes; the original
+bytes are not modified. Always pass <code>compartmentId</code> to item operations when names may be duplicated. Name-only
+reads and mutations reject ambiguous names; a name-only add targets the first compartment and retains the old
+vault-wide duplicate check. Item names in v3 are not required to be unique; this API must warn and disambiguate
+duplicates when item editing is available. <code>itemLayout: true</code> means the local browser/Wasm/CLI item operations are
+not yet supported and item mutations return <code>item_layout_unsupported</code>.</p>
+<h2 id="error-codes">Error codes</h2>
+<p><code>wrong_passphrase</code>, <code>wrong_owner</code>, <code>item_not_found</code>, <code>item_exists</code>, <code>ambiguous_item</code>, <code>compartment_not_found</code>,
+<code>compartment_exists</code>, <code>invalid_item</code>, <code>insufficient_shares</code>,
+<code>recovery_failed</code>, <code>no_recovery</code>, <code>not_a_contact</code>, <code>request_mismatch</code>, <code>bad_recovery_file</code>, <code>bad_file</code> (not a vault or key file),
+<code>verification_failed</code> (tampering or inconsistency), <code>too_large</code>, <code>invalid_input</code> (missing or mistyped option, unknown
+handle, short passphrase), <code>internal</code>. A failed <code>recover</code> also returns <code>usable</code> and <code>returned</code>.</p>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

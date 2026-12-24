@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Release and update security — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        
+        <h1 id="release-and-update-security">Release and update security</h1>
+<p>ForeverSafe releases contain code that can read vault plaintext. Release security therefore covers both the browser
+bundle and the desktop application. It does not make an untrusted device or web origin trustworthy.</p>
+<h2 id="browser-delivery">Browser delivery</h2>
+<p>Browser builds use a static, same-origin delivery path:</p>
+<ul>
+<li>publish only through HTTPS with a valid certificate and HSTS at the deployment host;</li>
+<li>deploy the complete <code>web/</code> directory atomically, so a release does not mix files from two builds;</li>
+<li>run <code>make web</code> before publishing, then <code>make verify-release</code>;</li>
+<li>serve the strict CSP, <code>nosniff</code>, frame denial and cross-origin isolation headers from
+<a href="/docs/server/">server.md</a>;</li>
+<li>keep cache freshness short enough that security fixes are reloaded promptly.</li>
+</ul>
+<p><code>make web</code> regenerates the subresource-integrity pins in <code>web/index.html</code>. <code>make verify-release</code> requires the committed
+index and generated files to match and exercises drift rejection. A mismatched bundle fails closed; the browser must
+not enter a passphrase after an integrity failure.</p>
+<p>The page pins do not authenticate <code>index.html</code> because the server delivers both. HTTPS authenticates the origin and
+transport, but it cannot stop an origin operator or compromise that replaces the complete release. A separate published
+hash or release signature is required for an independent comparison.</p>
+<h2 id="desktop-distribution">Desktop distribution</h2>
+<p>Desktop releases must be platform-signed and, where applicable, notarized before distribution:</p>
+<ul>
+<li>macOS: sign the application and nested code with an Apple Developer certificate, notarize the archive, staple the
+ticket, and verify with <code>codesign --verify --deep --strict</code> and <code>spctl --assess --type execute</code>;</li>
+<li>Windows: sign the installer and executable with an organization Authenticode certificate, verify with
+<code>signtool verify /pa</code>, and publish the signer and certificate thumbprint with the release;</li>
+<li>Linux, when supported: provide an externally verified package signature or signed checksum manifest.</li>
+</ul>
+<p>Do not publish unsigned or ad-hoc-signed desktop builds as production releases. UAT builds must remain labelled UAT.
+The desktop bundle embeds the pinned browser assets; the release build must use the same <code>make web</code> output that is
+verified before packaging.</p>
+<p>Desktop signatures protect an artifact from modification after signing. They do not make the signing machine,
+build pipeline or private signing key trustworthy. Signing keys must be hardware-backed or held in an approved secret
+store, unavailable to pull-request builds and released only through a protected workflow. The signing identity and
+certificate must be reviewed before renewal or replacement.</p>
+<h2 id="updates">Updates</h2>
+<p>Updates must be downloaded over HTTPS and either be platform-verified packages or a signed update manifest that names
+the exact artifact digest. A client must:</p>
+<ol>
+<li>verify the platform signature or update signature;</li>
+<li>verify the downloaded artifact's SHA-256 against the signed manifest;</li>
+<li>refuse downgrades and replayed manifests unless freshness was deliberately established;</li>
+<li>only replace the installed bundle after verification succeeds.</li>
+</ol>
+<p>The update channel must not silently disable signature verification or downgrade to HTTP. If no signed updater is
+available, distribute a new signed installer and require manual installation.</p>
+<h2 id="release-provenance">Release provenance</h2>
+<p>Every published release should include:</p>
+<ul>
+<li>exact source commit and release tag;</li>
+<li>build tool and runner identity;</li>
+<li>SHA-256 hashes of browser and desktop artifacts;</li>
+<li>platform signer identity and certificate or key fingerprint;</li>
+<li>build logs or provenance attestation;</li>
+<li>a copy of the browser bundle generated by <code>make web</code>.</li>
+</ul>
+<p>Keep the private signing key and any signing credential outside the source repository. Public verifier keys and
+certificate thumbprints may be published.</p>
+<h2 id="protected-release-signing-procedure">Protected release signing procedure</h2>
+<p>Production signing must be performed only by an approved protected workflow or hardware-backed signing device. It
+must not be available to pull-request builds or artifact jobs that can be changed by untrusted source.</p>
+<p>For a detached GPG manifest signature:</p>
+<ol>
+<li>build and checksum the candidate with <code>make release-candidate CANDIDATE=...</code> where the build environment supplies
+no private key;</li>
+<li>independently verify <code>make verify-release-candidate CANDIDATE=...</code>;</li>
+<li>in the approved signing environment set <code>FOREVERSAFE_SIGNING_KEY_FINGERPRINT</code> to the reviewed public key
+fingerprint and run <code>make sign-release-candidate CANDIDATE=...</code>;</li>
+<li>distribute <code>artifacts/SHA256SUMS</code>, <code>artifacts/SHA256SUMS.asc</code>, <code>provenance/signing-public.asc</code> and
+<code>provenance/signing.txt</code> together;</li>
+<li>verify with <code>make verify-release-candidate CANDIDATE=...</code>. An unsigned UAT candidate is accepted by the script
+only with an explicit warning; unsigned artifacts must remain labelled UAT.</li>
+</ol>
+<p>The signing script refuses when the key fingerprint or secret key is unavailable. It does not create or simulate a
+production identity. macOS production signing additionally requires an approved Apple identity and notarization;
+Windows requires an organization Authenticode identity and <code>signtool</code>; Linux package/repository signing requires the
+approved manifest or package publisher. Never present an ad-hoc signature or a checksum manifest as authentication.</p>
+<p>If a signing key or signing environment is compromised:</p>
+<ul>
+<li>stop publication and revoke or rotate the affected identity;</li>
+<li>publish a signed compromise notice naming affected candidates and hashes;</li>
+<li>rebuild and re-sign from a reviewed source only after credentials and runners are re-established;</li>
+<li>retain old public keys only as historical verification material, never as a trust substitute for current release keys.</li>
+</ul>
+<h2 id="compromise-response">Compromise response</h2>
+<p>If a build, signing key, deployment origin or update channel is compromised:</p>
+<ol>
+<li>stop publication and remove the affected release as soon as practical;</li>
+<li>revoke or rotate the affected signing identity where the platform permits;</li>
+<li>publish a signed incident notice and the hashes of known-good and affected artifacts;</li>
+<li>inspect and invalidate compromised build credentials;</li>
+<li>rebuild from a reviewed commit and independently verify the new artifact;</li>
+<li>restore browser and desktop publication with a new release and document the user action required.</li>
+</ol>
+<p>Users must obtain releases from the documented source and verify signatures or published hashes. A browser origin
+that is hostile can replace every in-page control and read plaintext while the app is unlocked; CSP and asset pins
+reduce mixed or accidental tampering but cannot detect or prevent that replacement.</p>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

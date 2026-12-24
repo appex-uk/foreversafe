@@ -1,0 +1,10 @@
+package: baseapi
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+  embedded-spec: true
+output: api.gen.go
+output-options:
+  # The base spec has no paths, so without this the generator prunes every shared component.
+  skip-prune: true

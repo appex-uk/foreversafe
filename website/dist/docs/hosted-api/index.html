@@ -1,0 +1,1282 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hosted API — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        <p><span class="wds-badge wds-badge--warning">Draft design</span> This document is a design reference, not a production guarantee.</p>
+        <h1 id="hosted-api-and-storage-design">Hosted API and storage: design</h1>
+<blockquote>
+<p><strong>Amended 2026-12-18 (TASK-080)</strong> for per-item objects, <a href="/docs/item-objects/">item-objects.md</a> D-24 to D-30: the vault
+stores <code>root</code>, one <code>compartment.&lt;c&gt;</code> header and one <code>item.&lt;c&gt;.&lt;i&gt;</code> object per secret. Where this document says
+&quot;record&quot; it now means the header plus its items unless a section says otherwise.</p>
+</blockquote>
+<p><strong>Status: design; the hosted implementation is incomplete and is not production-ready.</strong> Atomic commits currently
+support puts of <code>root</code> and <code>item.*</code> only. Header puts, deletes, rotation or repair preconditions, and multi-entry vault
+creation return 503. Root-only vault creation is atomic and idempotent, but full hosted conformance remains incomplete;
+it must not be relied on for production. Root creation, PUT and supported
+commits require strict JSON without duplicate keys, <code>format: &quot;foreversafe-vault&quot;</code>, version 1, 2 or 3, a <code>created</code>
+integer from 0 to 2^53-1, and a canonical unpadded base64url <code>vault_id</code> encoding the same 16 bytes as the
+lowercase-hex path ID. They also require correctly encoded and sized owner keys and wrap, and a consistent recovery
+policy: 0-of-0 or 2-to-16 shares with threshold at least 2 and no greater than the total, a nonzero share-set ID,
+ordered share indices, and correctly sized fingerprints and wrapped shares. Unknown fields in owner, recovery and
+share objects are rejected. The content envelope must have a 24-byte nonce and ciphertext consisting of one or more
+4 KiB buckets plus a 16-byte tag, encoded as unpadded base64url, with no unknown fields. The audit must be nonempty,
+with consecutive sequences from zero, <code>vault_created</code> only first, recognized event types, nonnegative times,
+32-byte hashes, nonempty signatures, payloads no larger than 8192 bytes and strictly decoded event fields.
+Event payloads must follow their type's encoding and policy rules, and each <code>prev</code> must match its predecessor's
+event hash (or be zero for the first event). Case aliases of known root fields are rejected.
+Invalid public fields return 422 <code>invalid_object</code>, an unsupported integer version returns 422
+<code>unsupported_version</code>, and a different ID returns 422 <code>vault_id_mismatch</code>. Audit signatures, the final owner signing
+key, the latest content hash, the signed recovery policy, and the latest replacement's owner KEM key must agree with
+the root. Invalid signatures return 422 <code>unauthorised_signer</code>; a content hash mismatch returns 422
+<code>body_hash_mismatch</code>. These checks apply to cached retries too,
+so older experimental records with invalid roots may no longer replay. On updates, the current stored root is
+revalidated, the proposed audit chain must extend its head, and owner public keys must not change without a replacement.
+Newly appended owner replacements return 503 <code>owner_replacement_unavailable</code> until the held protocol is implemented.
+Historical replacements are accepted during initial root imports and in subsequent extensions. Exact cached retries
+replay their prior result without applying a new write. Existing stored roots are not proactively scanned.
+Public verification cannot establish an external trust anchor on import or verify secret-dependent replacement
+proofs. The encrypted owner wrap and recovery shares are not signed by the root audit chain, and the replacement gate
+does not contain all malicious changes to them. Root writes verify the full chain while holding write locks; throughput
+has not been measured. The hosted service must not be used in production. When the experimental
+in-memory authorization store is configured, supported object PUTs, atomic root creation and commits hold its read
+lock through publication or PostgreSQL commit, so policy changes on that same store wait for an in-flight write.
+Object GET and version reads also hold the lock through their reads. Version history is currently owner-only:
+collaborator item history returns 403 until the relationship-time boundary is implemented. Root access, header writes,
+commits and version history also verify the stored vault owner. PostgreSQL collaborator object reads and item writes
+require an active <code>hosted_relationships</code> row in addition to the in-memory policy; they hold a shared row lock through
+the transaction, including cached write retries. An update of that row in another database transaction is ordered
+against those operations, but the collaborator-management API does not yet create or remove these rows or mark rotation
+pending. Without a persisted relationship PostgreSQL collaborator access is denied. Account state and the remaining
+policy are still in-process, not durable or shared across service instances; other operations are not uniformly
+authorized, and the global lock can delay policy changes while database operations wait. The owner policy must already exist for the new
+vault; policy creation is not atomic with storage. Retries of
+single-entry vault creations made by the previous experimental implementation are not compatible with the new
+idempotency record. The existing item authorization, public-field and
+change-feed paths still require conformance work. PostgreSQL item puts and supported commits now atomically advance
+the compartment counter, record the event hash and kind on the object and the event hash on the version, and append a change entry.
+They reject a fenced compartment or a different policy generation; strict responses include the assigned change
+sequence, or report 423 <code>restore_fence</code> or 409 <code>stale_policy</code> with the current generation. Cached PostgreSQL item
+writes created before change sequences were stored return 503 rather than replaying a fabricated sequence.
+Existing item rows are not automatically backfilled, the in-memory backend still returns zero for item write sequences, and the
+strict change-feed endpoint remains unavailable. A PostgreSQL-only internal reader pages the latest item metadata,
+including tombstones, with a compartment head, cursor, restore epoch and <code>has_more</code>; it rejects invalid cursors,
+changed epochs, and unreconciled object, version or change-entry metadata. It holds the experimental authorization
+lock, an active collaborator relationship row when applicable, the vault, service state and compartment read locks
+through its transaction. An owner-only internal maintenance method can index completely unindexed latest item versions
+in a single transaction, checking their identity, body and stored metadata and rejecting ambiguous or partially indexed
+rows. It assigns new sequences in object-ID order, not original write order; it neither reconstructs old change history
+nor verifies historical signatures. It is not exposed as an API or operational command, and may hold database locks
+for the full compartment scan. The internal reader is not a production-ready feed: reconciliation of other inconsistent
+states, durable authorization and full restore and audit semantics remain incomplete. Header and item writes check that the embedded vault ID matches the
+lowercase-hex path ID, including on cached retries; existing stored objects are not retrospectively checked.
+The contract is api/vaultapi/openapi.yaml (not published on this site)
+(shared components in api/baseapi/base.openapi.yaml (not published on this site)). This document explains it and
+specifies what the contract cannot: limits, the storage and transaction design, retention and the service-safe code
+boundary. It builds on <a href="/docs/format/#12-hosted-storage-and-synchronisation-draft-design-phase-3">format.md section 12</a>,
+<a href="/docs/authorization/">authorization.md</a>, <a href="/docs/enrolment/">enrolment.md</a>, <a href="/docs/sync/">sync.md</a> and
+<a href="/docs/threat-model/#7-phase-3-hosted-deployment-threat-model">threat-model.md section 7</a>.</p>
+<h2 id="1-decisions-that-shape-it">1. Decisions that shape it</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Decision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D-10</td>
+<td><strong>Operator targets, decided 2026-12-17:</strong> about 100 users; 2 MiB per private record (<strong>reinterpreted 2026-12-18 as 2 MiB per item</strong>, to be confirmed with the operator, <a href="/docs/item-objects/#13-decisions">item-objects.md D-30</a>); version history kept until the owner deletes it; 99.95% availability, RPO 5 minutes, RTO 1 hour; compliance notes only (section 14), nothing required yet.</td>
+</tr>
+<tr>
+<td>D-16</td>
+<td>The service verifies signatures over public fields and decrypts nothing (format.md 12.6).</td>
+</tr>
+<tr>
+<td>D-17</td>
+<td>The relationship store shares the object store's transactions (authorization.md 4.2).</td>
+</tr>
+<tr>
+<td>D-23</td>
+<td><strong>Decided 2026-12-17:</strong> an owner-key replacement is held for a cancellable delay (section 8.5).</td>
+</tr>
+</tbody>
+</table>
+<p>Numbers not covered by D-10 (root size, quota, retention periods, rate limits) are <strong>assumptions</strong> for a service of this
+size. Each is server configuration advertised by <code>getLimitsV1</code>, so changing one needs no API change. They are marked
+<em>assumption</em> below and listed in the Phase 3 archive (not published on this site).</p>
+<h2 id="2-what-d-10-implies">2. What D-10 implies</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Target</th>
+<th>Consequence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>About 100 users</td>
+<td>One PostgreSQL primary and a standby is enough. Object bodies can live in the database (<code>bytea</code>), which keeps bodies, versions and relationships in one transaction (D-17). A second storage tier is a later change if scale grows.</td>
+</tr>
+<tr>
+<td>2 MiB per item</td>
+<td>Item ciphertext at most 2 MiB; plaintext at most 2 MiB minus 4 KiB (the 4 KiB bucket rule). Values are base64 inside the plaintext JSON, so a single document is limited to about 1.5 MB. The Phase 2 local limit is 32 MiB, so <strong>a vault with a larger private item cannot be imported as is</strong>; TASK-059 must report this before upload and offer to leave it local. A compartment has no total size limit of its own; the storage quota and the operator's item ceiling bound it. Open compartments live in the root and are bounded by the root cap (section 5).</td>
+</tr>
+<tr>
+<td>History kept until the owner deletes it</td>
+<td>Storage grows with every edit, because each version is one signed item event (about 10 KiB for a small secret), not a whole compartment. Quota counts history, usage is visible, and the owner can prune (section 10). Deleted ciphertext persists in backups until they expire.</td>
+</tr>
+<tr>
+<td>99.95% availability</td>
+<td>At most about 4 h 23 min of downtime a year. At least two stateless API instances, a synchronous standby in another zone, rolling deploys, and <strong>backward-compatible schema changes</strong> (add, migrate, then remove). Clients queue edits while the service is down (sync.md).</td>
+</tr>
+<tr>
+<td>RPO 5 minutes</td>
+<td>Continuous WAL archiving with a 60 second archive timeout, plus the standby. Point-in-time recovery bounds loss to the archive lag. Restores lose recent writes, including relationship changes: see 11.2.</td>
+</tr>
+<tr>
+<td>RTO 1 hour</td>
+<td>Zone or node failure is met by promoting the standby (minutes). A point-in-time restore for corruption or operator error is bounded by data size; at the capacity in section 10 it must be measured, and it may not fit one hour beyond a few hundred GiB. TASK-062 measures it.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="3-operations-and-who-may-call-them">3. Operations and who may call them</h2>
+<p>Authorization is evaluated on every request (authorization.md 4.3). &quot;Step-up&quot; means authentication within the last five
+minutes (authorization.md 3.5), signalled by 401 with <code>WWW-Authenticate: Bearer error=&quot;insufficient_user_authentication&quot;, max_age=300</code> and code <code>step_up_required</code>. An account with no relationship to the vault gets 404. An account with a
+relationship to a compartment but not the permission gets 403. For vault-level operations a collaborator gets 404.</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>operationId</th>
+<th>Method and path (under <code>/api/v1</code>)</th>
+<th>Allowed</th>
+<th>Step-up</th>
+<th>Matrix row</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>getLimitsV1</code></td>
+<td>GET <code>/limits</code></td>
+<td>any active account</td>
+<td>no</td>
+<td></td>
+</tr>
+<tr>
+<td><code>lookupAccountV1</code></td>
+<td>POST <code>/account-lookups</code></td>
+<td>any active account, 10 a minute</td>
+<td>no</td>
+<td>A-21</td>
+</tr>
+<tr>
+<td><code>listVaultsV1</code></td>
+<td>GET <code>/vaults</code></td>
+<td>any active account</td>
+<td>no</td>
+<td></td>
+</tr>
+<tr>
+<td><code>createVaultV1</code></td>
+<td>POST <code>/vaults</code></td>
+<td>any active account within quota (D-19)</td>
+<td>no</td>
+<td>Create a vault</td>
+</tr>
+<tr>
+<td><code>getVaultV1</code></td>
+<td>GET <code>/vaults/{v}</code></td>
+<td>owner</td>
+<td>no</td>
+<td></td>
+</tr>
+<tr>
+<td><code>deleteVaultV1</code></td>
+<td>DELETE <code>/vaults/{v}</code></td>
+<td>owner</td>
+<td>yes</td>
+<td>Delete a vault</td>
+</tr>
+<tr>
+<td><code>restoreVaultV1</code></td>
+<td>POST <code>/vaults/{v}/restore</code></td>
+<td>owner</td>
+<td>yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>activateVaultV1</code></td>
+<td>POST <code>/vaults/{v}/activate</code></td>
+<td>owner</td>
+<td>no</td>
+<td></td>
+</tr>
+<tr>
+<td><code>commitV1</code></td>
+<td>POST <code>/vaults/{v}/commits</code></td>
+<td>owner</td>
+<td>when an entry deletes an object</td>
+<td></td>
+</tr>
+<tr>
+<td><code>cancelOwnerReplacementV1</code></td>
+<td>POST <code>/vaults/{v}/owner-replacement/cancel</code></td>
+<td>anyone with a valid owner-key signature</td>
+<td>no</td>
+<td></td>
+</tr>
+<tr>
+<td><code>listObjectsV1</code></td>
+<td>GET <code>/vaults/{v}/objects</code></td>
+<td>owner (root and every header), collaborator (their headers)</td>
+<td>no</td>
+<td></td>
+</tr>
+<tr>
+<td><code>listCompartmentChangesV1</code></td>
+<td>GET <code>/vaults/{v}/compartments/{c}/changes</code></td>
+<td>owner, collaborator of <code>{c}</code></td>
+<td>no</td>
+<td>item list and change feed</td>
+</tr>
+<tr>
+<td><code>getObjectV1</code></td>
+<td>GET <code>/vaults/{v}/objects/{o}</code></td>
+<td><code>root</code>: owner. <code>compartment.*</code>, <code>item.*</code>: owner or collaborator</td>
+<td>no</td>
+<td>root, header and item read</td>
+</tr>
+<tr>
+<td><code>putObjectV1</code></td>
+<td>PUT <code>/vaults/{v}/objects/{o}</code></td>
+<td><code>root</code>, <code>compartment.*</code>: owner. <code>item.*</code>: owner or collaborator with a valid key signature (create and update)</td>
+<td>no</td>
+<td>root and header commit, item write</td>
+</tr>
+<tr>
+<td><code>deleteObjectV1</code></td>
+<td>DELETE <code>/vaults/{v}/objects/{o}</code></td>
+<td>owner, <code>compartment.*</code> only</td>
+<td>yes</td>
+<td>compartment delete</td>
+</tr>
+<tr>
+<td><code>listObjectVersionsV1</code>, <code>getObjectVersionV1</code></td>
+<td>GET <code>.../versions[/{n}]</code></td>
+<td>owner (all); collaborator (<code>item.*</code>, versions written after their relationship began, no author ids)</td>
+<td>no</td>
+<td>history</td>
+</tr>
+<tr>
+<td><code>pruneObjectVersionsV1</code></td>
+<td>DELETE <code>.../versions</code></td>
+<td>owner; never the latest version or one inside the retention floor</td>
+<td>yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>listCompartmentAuditV1</code></td>
+<td>GET <code>/vaults/{v}/compartments/{c}/audit</code></td>
+<td>owner</td>
+<td>no</td>
+<td>restore repair evidence</td>
+</tr>
+<tr>
+<td><code>listCollaboratorsV1</code></td>
+<td>GET <code>/vaults/{v}/compartments/{c}/collaborators</code></td>
+<td>owner</td>
+<td>no</td>
+<td></td>
+</tr>
+<tr>
+<td><code>addCollaboratorV1</code>, <code>removeCollaboratorV1</code></td>
+<td>PUT, DELETE <code>.../collaborators/{a}</code></td>
+<td>owner</td>
+<td>yes</td>
+<td>relationships</td>
+</tr>
+</tbody>
+</table>
+<p>There is deliberately no restore operation, no endpoint that reads or writes anything but opaque objects and
+relationships, and no endpoint that accepts a secret. Account, session and credential management belong to the
+authentication API of TASK-052, not to this one.</p>
+<h2 id="4-conventions">4. Conventions</h2>
+<p><strong>Versioning.</strong> <code>/api/v1</code>. Within v1 only additive changes (new optional fields, new endpoints, new problem codes).
+A breaking change is <code>/api/v2</code> served alongside. Format versions are negotiated separately through
+<code>supportedFormatVersions</code> in <code>getLimitsV1</code>; a client must not write a format version the service does not list.</p>
+<p><strong>Authentication.</strong> A bearer access token (desktop) or the <code>__Host-fs_session</code> cookie (browser). It authenticates only.
+Cookie sessions must send <code>Csrf-Token</code> on every unsafe request (403 <code>csrf_invalid</code> otherwise) and use
+<code>SameSite=Strict</code>, <code>Secure</code>, <code>HttpOnly</code>. No token appears in a URL (HT-12).</p>
+<p><strong>Object bodies.</strong> <code>application/vnd.foreversafe.object</code>: UTF-8 JSON as defined in format.md, returned and stored byte for
+byte. The type is deliberately not JSON-suffixed. This matters: oapi-codegen decodes any <code>+json</code> media type into a Go
+value and re-encodes it, which would change the stored bytes; verified while writing this contract. With this type the
+generated strict server hands the handler a raw <code>io.Reader</code> for requests and responses.</p>
+<p><strong>Conditional writes.</strong> Update with <code>If-Match: &quot;&lt;version&gt;&quot;</code>, create with <code>If-None-Match: *</code>. Missing headers are 428
+<code>precondition_required</code>. Malformed or simultaneous preconditions are 400 <code>invalid_input</code>. Object ETags are quoted;
+clients of earlier experimental servers that accepted unquoted versions must use the documented quoted form.
+A mismatch is <strong>409</strong>, not 412, with the version observed by the rejected write as <code>currentVersion</code> in the problem body. This is a deliberate
+choice: it matches the rest of these documents, covers commit entries and &quot;already exists&quot; with one status, and clients
+need one handler. A client treats 409 as &quot;fetch, verify, rebase&quot; (sync.md 5). A body is never returned on 409, so a
+conflicting write reveals no content.</p>
+<p><strong>Idempotency.</strong> Every state-changing request carries <code>Idempotency-Key</code> (22 to 64 characters of base64url). The service
+stores, per account, the key, a SHA-256 of the canonical request (method, path, selected headers, body) and the result,
+inside the same transaction as the write (section 7). A repeat with the same key and request returns the stored result
+without a second effect. The same key with a different request is 422 <code>idempotency_mismatch</code>. Keys are kept for the
+idempotency window (<em>assumption:</em> 7 days). After the window a retry gets 409 and the client reconciles from the chain
+(sync.md 4.2, S-6).</p>
+<p><strong>Pagination.</strong> <code>page</code> (from 0) and <code>size</code> (1 to 100, default 20) in the query; responses are
+<code>{content, totalElements, page, size}</code>. Version-history totals count all retained versions, including when the
+requested page is empty. Vault, object and version lists reject out-of-range pagination with 400. Separate page
+requests do not share a snapshot, so concurrent writes or pruning may change later pages.</p>
+<p><strong>Errors.</strong> RFC 9457 <code>application/problem+json</code> with <code>type</code> (<code>urn:foreversafe:problem:&lt;code&gt;</code>), <code>title</code>, <code>status</code>,
+<code>detail</code>, <code>instance</code>, <code>traceId</code> and the stable <code>code</code>. <code>detail</code> is a fixed sentence and never contains object content, key
+names, account identifiers beyond the caller's own, tokens or request bodies (HT-41). Section 9 lists the codes.</p>
+<p><strong>Rate limiting.</strong> 429 with <code>Retry-After</code>. <em>Assumed defaults for about 100 users, per account:</em> 300 requests a minute,
+60 object writes a minute, 10 account lookups a minute, 5 vault creations an hour; plus a per-address limit of 600
+requests a minute. Authentication endpoints have their own limits (TASK-052).</p>
+<p><strong>Timeouts and sizes.</strong> The design requires a 30 s request body read timeout and a per-route body size cap
+(section 5). The injected strict commit and create-vault routes enforce a 32 MiB cap on the complete encoded request
+body before JSON decoding, including requests without a known length.
+Strict and legacy object PUT enforce the item, root and header body caps below, including for requests without
+a known length. Bodies over these caps return 413 <code>too_large</code> without being stored. Other route limits and timeouts
+remain incomplete. Create, commit and object PUT requests are buffered in memory; concurrency limits are not yet enforced.
+Responses stream stored bytes.</p>
+<p><strong>Cache and transport.</strong> TLS 1.2 or later with HSTS. Object responses are <code>Cache-Control: no-store</code>. <code>ETag</code> is the version
+and is for conditional requests, not for caching.</p>
+<h2 id="5-limits">5. Limits</h2>
+<p>All values are returned by <code>getLimitsV1</code>. Rows marked <em>D-10</em> were decided; the rest are <em>assumptions</em>.</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Limit</th>
+<th>Value</th>
+<th>Basis</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Item ciphertext</td>
+<td>2 MiB (2,097,152 bytes)</td>
+<td>D-10, reinterpreted per item (item-objects.md D-30; confirm with the operator)</td>
+</tr>
+<tr>
+<td>Item body (the JSON object)</td>
+<td>3 MiB</td>
+<td>ciphertext 2 MiB is about 2.8 MiB of base64; signature about 4.4 KiB; headroom</td>
+</tr>
+<tr>
+<td>Compartment header body</td>
+<td>8 MiB</td>
+<td>assumption; up to 64 slots about 0.4 MiB; the owner policy chain of 256 events about 1.2 MiB; at most four retained cutover lists, each about 1 MiB as JSON at 10,000 items; the ladder and sealed policy</td>
+</tr>
+<tr>
+<td>Root body</td>
+<td>8 MiB</td>
+<td>assumption. The root holds the sealed contacts and open compartments (including their documents) and the owner chain</td>
+</tr>
+<tr>
+<td>Policy-chain events per header</td>
+<td>256</td>
+<td>assumption; one event is about 4.8 KiB as JSON. Beyond this the owner compacts with a checkpoint (format.md 14.2, header only); a write that would exceed it is 422 <code>chain_too_long</code>. <strong>Items have no chain to bound</strong>: each holds one event</td>
+</tr>
+<tr>
+<td>Slots per compartment, active plus retired</td>
+<td>64</td>
+<td>assumption; about 5.8 KiB each. Retired slots are kept for history, so long-lived compartments need compaction to fold them (TASK-070)</td>
+</tr>
+<tr>
+<td>Collaborators per compartment</td>
+<td>32</td>
+<td>assumption; half the slot cap so retirement has room</td>
+</tr>
+<tr>
+<td>Items per compartment, tombstones included</td>
+<td>10,000</td>
+<td>assumption. An operator ceiling advertised as <code>maxItemsPerCompartment</code>, not a format limit (D-30). It bounds the header's cutover lists and the item list</td>
+</tr>
+<tr>
+<td>Change-feed page</td>
+<td>1,000 entries</td>
+<td>assumption; about 100 bytes each</td>
+</tr>
+<tr>
+<td>Prune retention floor</td>
+<td>30 days</td>
+<td>assumption; versions younger than this, and the latest version of every item, cannot be pruned</td>
+</tr>
+<tr>
+<td>Compartments per vault</td>
+<td>64</td>
+<td>assumption</td>
+</tr>
+<tr>
+<td>Vaults per account</td>
+<td>20</td>
+<td>assumption</td>
+</tr>
+<tr>
+<td>Entries per commit</td>
+<td>64</td>
+<td>assumption</td>
+</tr>
+<tr>
+<td>Commit request body</td>
+<td>32 MiB (about 24 MiB of objects after base64)</td>
+<td>assumption. Larger imports use a pending vault and several commits</td>
+</tr>
+<tr>
+<td>Storage quota per owner, including all retained versions</td>
+<td>5 GiB</td>
+<td>assumption (section 10)</td>
+</tr>
+<tr>
+<td>Idempotency window</td>
+<td>7 days</td>
+<td>assumption</td>
+</tr>
+<tr>
+<td>Pending-vault expiry</td>
+<td>72 hours</td>
+<td>assumption</td>
+</tr>
+<tr>
+<td>Soft-delete retention</td>
+<td>30 days</td>
+<td>assumption</td>
+</tr>
+<tr>
+<td>Rotation grace for collaborator writes (D-14)</td>
+<td>7 days</td>
+<td>assumption</td>
+</tr>
+<tr>
+<td>Owner-replacement delay (D-23)</td>
+<td>24 hours</td>
+<td>assumption</td>
+</tr>
+</tbody>
+</table>
+<p>Limit failures are 413 <code>too_large</code> (bytes), 413 <code>quota_exceeded</code> (storage), 422 <code>chain_too_long</code>, or 409 <code>limit_reached</code>
+for counts, never a truncation.
+The current memory and PostgreSQL item-create paths count existing items, including tombstones. At capacity, a new
+item is rejected with <code>limit_reached</code>, while creating an existing item returns <code>version_conflict</code>. The memory-store
+strict PUT/commit and legacy PUT paths have focused boundary tests; this does not establish full R-12 conformance.</p>
+<p><strong>Configurable ceilings and protocol maxima.</strong> <code>getLimitsV1</code> may advertise lower values than the fixed numbers in the
+OpenAPI schemas (64 entries per commit, 1,000 entries per change page), never higher; those schema values are protocol
+maxima, and the advertised ones are the operator's configuration. A v3 <code>.fsv</code> is limited to 512 MiB (format.md 15.6), not
+the 64 MiB of v1 and v2.</p>
+<p><strong>Root chain growth.</strong> Each root write by the owner adds an event of about 4.8 KiB, and the checkpoint of
+format.md 14.2 does not cover the root. At the 8 MiB root cap a heavy owner could exhaust the chain budget. A root
+checkpoint is therefore needed before long-lived hosted vaults (new work in TASK-070). Item edits no longer touch the
+root or the header, so only owner policy changes grow these chains.</p>
+<h2 id="6-service-side-checks-mapped-to-responses">6. Service-side checks, mapped to responses</h2>
+<p>The checks of format.md 15.5 run after authorization and the version check, inside the write transaction (7.2 step 5),
+against the stored state read under the compartment and object locks. The body has already been fully read and size
+checked before the transaction opened.</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Check</th>
+<th>Fails with</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Body is not strictly valid for the object kind, an unsupported version, a vault id or compartment id that differs from the path, an item id that differs from the object id</td>
+<td>422 <code>invalid_object</code>, <code>unsupported_version</code>, <code>vault_id_mismatch</code></td>
+</tr>
+<tr>
+<td>Size over a limit, or a header policy chain over its limit</td>
+<td>413 <code>too_large</code>, 422 <code>chain_too_long</code></td>
+</tr>
+<tr>
+<td>An item event whose <code>seq</code> is not the stored <code>seq</code> plus one, or whose <code>prev</code> is not the stored event hash (a first write must be <code>seq</code> 1 with a zero <code>prev</code>)</td>
+<td>409 <code>version_conflict</code> when the <code>If-Match</code> version is stale; 422 <code>chain_not_extension</code> when <code>If-Match</code> is right but <code>prev</code> or <code>seq</code> is wrong</td>
+</tr>
+<tr>
+<td>A header whose owner policy chain is not the stored chain plus new events (or an owner compaction, format.md 14.2)</td>
+<td>422 <code>chain_not_extension</code></td>
+</tr>
+<tr>
+<td>An item event's <code>policy_generation</code> differs from the header's</td>
+<td>409 <code>stale_policy</code> with <code>currentGeneration</code></td>
+</tr>
+<tr>
+<td>A new event's signature does not verify, or its signer is not an active slot of the header (or the owner key of the current epoch), or an owner-only kind (<code>rekey</code>) or a header write is not owner-signed</td>
+<td>422 <code>unauthorised_signer</code></td>
+</tr>
+<tr>
+<td>An owner-signed event has a lower owner epoch than the vault's, or the epoch moves other than by one <code>owner_replaced</code></td>
+<td>422 <code>owner_epoch_stale</code></td>
+</tr>
+<tr>
+<td><code>Slots</code>, <code>RetiredSlots</code> or <code>policy_generation</code> in a header differ from what the owner-signed events fold to</td>
+<td>422 <code>slot_set_mismatch</code></td>
+</tr>
+<tr>
+<td><code>SHA-256(nonce || ciphertext)</code> is not the event's <code>body_sha256</code> field; a tombstone or empty <code>rekey</code> carries a body</td>
+<td>422 <code>body_hash_mismatch</code></td>
+</tr>
+<tr>
+<td>A header that raises the generation arrives with <code>expectedChangeSeq</code> that no longer matches, or with an <code>expectedEpoch</code> that no longer matches</td>
+<td>409 <code>version_conflict</code>; 409 <code>epoch_changed</code> with <code>currentEpoch</code></td>
+</tr>
+<tr>
+<td>A header that raises the generation arrives by <code>putObjectV1</code>, or by <code>commitV1</code> without both <code>expectedChangeSeq</code> and <code>expectedEpoch</code></td>
+<td>422 <code>use_commit</code>; 422 <code>precondition_missing</code></td>
+</tr>
+<tr>
+<td>An item event whose kind is not a valid transition from the stored event's kind (an empty <code>rekey</code> after a live item, or a body <code>rekey</code> after a tombstone)</td>
+<td>422 <code>invalid_transition</code></td>
+</tr>
+<tr>
+<td>A write to a compartment fenced after a restore (11.2)</td>
+<td>423 <code>restore_fence</code></td>
+</tr>
+<tr>
+<td><code>DELETE</code> of an <code>item.*</code> object</td>
+<td>422 <code>use_tombstone</code></td>
+</tr>
+<tr>
+<td>A prune that would delete a latest version or one inside the retention floor</td>
+<td>409 <code>retention_floor</code></td>
+</tr>
+</tbody>
+</table>
+<p>For the root the checks are the same where they apply: the owner chain extends the stored chain, signatures verify against
+the owner key of the stated epoch, and the content hash recorded by the latest event matches the sealed content. The
+service never checks the secret-dependent <code>owner_replaced</code> proof (F-7); section 8.5 explains how that gap is contained.</p>
+<p>These checks protect against faulty or malicious clients. A compromised service can skip them, so clients repeat every
+check (format.md 12.5, 15.4).</p>
+<h2 id="7-storage-and-transactions">7. Storage and transactions</h2>
+<p>PostgreSQL, used with the repository's usual tooling (<code>sqlc</code>, <code>golang-migrate</code>). Bodies are stored in the database,
+which is adequate at this scale and keeps one transaction boundary (D-17).</p>
+<h3 id="71-tables">7.1 Tables</h3>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Table</th>
+<th>Key</th>
+<th>Holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>vaults</code></td>
+<td><code>vault_id</code></td>
+<td>owner account, state (<code>pending</code>, <code>active</code>, <code>suspended</code>, <code>deleted</code>, <code>orphaned</code>), <code>created_at</code>, <code>deleted_at</code>, <code>purge_after</code>, <code>pending_expires_at</code>, <code>pending_owner_replacement</code> (a held request, its hash and activation time)</td>
+</tr>
+<tr>
+<td><code>compartments</code></td>
+<td><code>(vault_id, compartment_id)</code></td>
+<td><code>change_seq</code> (the change feed counter), <code>policy_generation</code>, <code>owner_epoch</code>, <code>slot_state</code> (the folded active and retired slots), <code>rotation_pending_since</code> (the removed-collaborator write grace), <code>reseal_remaining</code> (items below the current generation), <code>restore_fence</code>, <code>items_count</code>, <code>last_audit_seq</code>. The row the compartment lock is taken on</td>
+</tr>
+<tr>
+<td><code>objects</code></td>
+<td><code>(vault_id, object_id)</code></td>
+<td>current version, state, body hash and size, kind (<code>root</code>, <code>compartment</code>, <code>item</code>), for items the latest <code>event_hash</code>, <code>event_kind</code> and <code>change_seq</code>, for headers the policy chain summary (<code>chain_seq</code>, <code>chain_head</code>), <code>updated_at</code></td>
+</tr>
+<tr>
+<td><code>object_versions</code></td>
+<td><code>(vault_id, object_id, version)</code></td>
+<td><code>body bytea</code>, body hash, size, <code>event_hash</code>, <code>author_account_id</code>, <code>operation</code>, <code>created_at</code>. <strong>Append only</strong>: the application role has no <code>UPDATE</code> right, and <code>DELETE</code> only through the prune and purge paths</td>
+</tr>
+<tr>
+<td><code>relationships</code></td>
+<td><code>(vault_id, compartment_id, account_id)</code></td>
+<td><code>added_by</code>, <code>added_at</code>, <code>removed_at</code> (null while active). Rows are never deleted, so history survives. <code>added_at</code> bounds the versions a collaborator may read</td>
+</tr>
+<tr>
+<td><code>service_state</code></td>
+<td>one row</td>
+<td><code>restore_epoch</code>, allocated from the audit stream by the restore procedure (11.2), so repeated restores of one backup never share an epoch</td>
+</tr>
+<tr>
+<td><code>idempotency_keys</code></td>
+<td><code>(account_id, key_hash)</code></td>
+<td>request hash, stored result, <code>expires_at</code></td>
+</tr>
+<tr>
+<td><code>accounts</code> quota row</td>
+<td><code>account_id</code></td>
+<td><code>storage_bytes</code>, maintained transactionally. The identity tables belong to TASK-052</td>
+</tr>
+</tbody>
+</table>
+<p><code>slot_state</code> in <code>compartments</code> lets the service verify an item write without parsing the header: the signer must be in
+the active slot set for the header's current generation. An item write verifies one ML-DSA-65 signature and one SHA-256
+over at most 2 MiB and compares <code>seq</code> and <code>prev</code> with the stored event; there is no chain to re-derive.</p>
+<h3 id="72-write-transaction">7.2 Write transaction</h3>
+<ol>
+<li>Authenticate and authorise from request state; read and size-check the body; compute the request hash. No object lock is
+held yet.</li>
+<li><code>BEGIN</code> at READ COMMITTED. Insert the idempotency row <code>ON CONFLICT DO NOTHING</code>. If a row exists: compare the request hash;
+equal returns the stored result, different is <code>idempotency_mismatch</code>. Concurrent duplicates block on the unique index
+until the first commits.</li>
+<li>Lock, in this fixed order, which is also the order every other transaction uses:
+<ol>
+<li>the <strong>relationship row</strong> <code>FOR SHARE</code> (collaborator) or the <strong>vault row</strong> <code>FOR SHARE</code> (owner), re-checking that it is
+active and that the account is <code>active</code> and the vault not suspended or deleted;</li>
+<li>the <strong>compartment row</strong> <code>FOR UPDATE</code> (every write to a header or an item of that compartment, and every rotation),
+which serialises item writes against a rotation and assigns the next <code>change_seq</code>; the header generation and
+<code>slot_state</code> are read only <strong>after</strong> this lock is held. A write to the root takes no compartment lock;</li>
+<li>the <strong>object rows</strong> <code>FOR UPDATE</code> in ascending <code>(vault_id, object_id)</code> order;</li>
+<li>the <strong>owner's quota row</strong> <code>FOR UPDATE</code>, last.
+A multi-object commit locks the compartment rows it touches in ascending order before any object row.</li>
+</ol>
+</li>
+<li>Compare the expected version (and, for a rotation, <code>expectedEpoch</code> and <code>expectedChangeSeq</code>) with the stored values;
+else rollback and 409.</li>
+<li>Run the public-field checks of section 6 against the locked state.</li>
+<li>Quota: <code>storage_bytes + new_size</code> must not exceed the quota; else rollback and 413 <code>quota_exceeded</code>.</li>
+<li>Insert <code>object_versions</code>, update <code>objects</code> and <code>compartments.change_seq</code>, <code>storage_bytes</code>, store the idempotency result,
+and <code>COMMIT</code>.</li>
+</ol>
+<h3 id="73-revocation-rotation-and-deprovisioning">7.3 Revocation, rotation and deprovisioning</h3>
+<p>Removing a collaborator takes the relationship row <code>FOR UPDATE</code>, sets <code>removed_at</code>, then takes the <strong>compartment row</strong>
+<code>FOR UPDATE</code> and sets <code>rotation_pending_since</code> if unset, in one transaction. Because writers hold the relationship row
+<code>FOR SHARE</code> first, a write and a removal are strictly ordered by the database (authorization.md C1): if the removal commits
+first the write fails; a read already in flight completes. Deprovisioning an account does the same for every relationship it
+has, in one transaction, in ascending key order.</p>
+<p>A commit that raises a compartment's <code>policy_generation</code> clears <code>rotation_pending_since</code>, which is only the <strong>write-grace
+flag</strong> for a removed collaborator. Resealing is tracked separately: <code>compartments.reseal_remaining</code> counts every item,
+live or tombstoned, still below the current generation, is set by the header commit and decremented by each <code>rekey</code>, and is
+what the owner client shows as &quot;rotation incomplete&quot; (item-objects.md section 7). After the rotation grace,
+collaborator writes to a compartment with <code>rotation_pending_since</code> are rejected with 423 <code>rotation_overdue</code> (D-14); until
+then they succeed and the response carries <code>Foreversafe-Rotation-Pending: true</code>. A write at the <strong>old</strong> generation is
+refused as 409 <code>stale_policy</code> as soon as the new header commits, whatever the grace (item-objects.md section 7).</p>
+<h3 id="74-multi-object-commit">7.4 Multi-object commit</h3>
+<p>All entries in one transaction: compartment rows then object rows locked in ascending order (7.2 step 3), versions
+checked, public checks run, quota applied once. Any failure rolls back everything. A rotation is one such commit of the
+root and the header, conditional on the compartment's <code>restore_epoch</code> and <code>change_seq</code>; the owner then reseals items in
+further commits of up to 63 entries (item-objects.md section 7). Creating a vault is the same transaction plus the
+<code>vaults</code> row, whose <code>vault_id</code> must equal the id inside the submitted root. A pending vault is invisible to <code>listVaultsV1</code>
+unless the owner asks for it, is purged after its expiry, and becomes active through <code>activateVaultV1</code>.</p>
+<h3 id="75-deletion">7.5 Deletion</h3>
+<ul>
+<li>Deleting a compartment writes a tombstone version of its header; its items become unavailable and are removed by the
+purge job. A secret is removed by writing a tombstone event, and the latest version of every item is never pruned.</li>
+<li>Deleting a vault sets <code>deleted</code>, hides it from everyone and sets <code>purge_after</code> (30 days). The owner can restore until then.
+A purge job hard-deletes the versions, objects and the vault row in batches. Relationships and the service audit trail
+are retained.</li>
+<li>Pruning hard-deletes versions below <code>beforeVersion</code> (never the latest, never one younger than the retention floor) and
+decrements the quota in the same transaction.</li>
+</ul>
+<h3 id="76-concurrency-size-and-cost">7.6 Concurrency, size and cost</h3>
+<p>Writes hold the compartment row lock and one object row lock for a few milliseconds: verification is dominated by one
+ML-DSA-65 verification (well under a millisecond) and SHA-256 over at most 2 MiB. Writes to <strong>different items of one
+compartment serialise briefly on the compartment row but never fail</strong>; writes to different compartments do not contend.
+Large bodies are read before the transaction opens, so a slow client cannot hold a lock.</p>
+<h2 id="8-behaviour-worth-stating">8. Behaviour worth stating</h2>
+<h3 id="81-collaborators-see-little">8.1 Collaborators see little</h3>
+<p>A collaborator can list and read only the latest version of the header and items of their own compartments, never the
+root, other compartments, or the accounts of other collaborators. They may read the <strong>versions of items</strong> written after
+their relationship began, without author identifiers (item-objects.md section 8). Responses to them carry no author
+identifiers.</p>
+<h3 id="82-attribution">8.2 Attribution</h3>
+<p>Each version stores the submitting account. <code>listObjectVersionsV1</code> returns it to the owner, who can join it with the key
+name in the signed item event (IG-12, format.md P-15). Neither is proof of a person.</p>
+<h3 id="83-import-and-staged-upload">8.3 Import and staged upload</h3>
+<p>An owner uploads a v3 vault through <code>createVaultV1</code> with <code>pending: true</code>, adds headers and items through <code>commitV1</code> or
+<code>putObjectV1</code>, verifies locally, then calls <code>activateVaultV1</code>. Import always builds a fresh header and <code>seq 1</code> items
+(item-objects.md section 10), in commits of at most 64 entries. A failed upload leaves a pending vault that expires and
+is invisible (format.md P-13). The service cannot read the manifest, so it cannot check completeness; the owner client
+does.</p>
+<h3 id="84-restoring-an-old-version">8.4 Restoring an old version</h3>
+<p>Done by the client: read the old version (an owner, or a collaborator within the version-read limit), decrypt it, and
+write it as a <strong>new</strong> item event with the next <code>seq</code> through <code>putObjectV1</code>. The service's <code>seq</code> and <code>prev</code> check is
+satisfied because the restored content is a new version, not a rewind.</p>
+<h3 id="85-owner-key-replacement-d-23">8.5 Owner-key replacement (D-23)</h3>
+<p>The steps below are the target protocol. The current implementation instead rejects newly appended replacements
+with 503 <code>owner_replacement_unavailable</code>; it neither holds nor applies the request. This temporary gate is not a
+substitute for root authentication or the complete protocol.</p>
+<p>The service cannot verify the replacement proof, which needs <code>S</code> (F-7). Left alone, an attacker holding only the owner's
+<strong>session</strong> could submit a root with a forged replacement, bump the epoch, and lock the real owner out of service writes.</p>
+<ol>
+<li>A root <code>putObjectV1</code> or <code>commitV1</code> whose new events include <code>owner_replaced</code> is <strong>not applied</strong>. The service stores the
+whole request in <code>vaults.pending_owner_replacement</code> and returns <strong>202</strong> with <code>pendingUntil</code> and <code>pendingSha256</code>. The
+current objects keep being served unchanged.</li>
+<li>The owner and every collaborator are notified out of band (TASK-052, TASK-061 provide the mechanism), and object
+responses carry <code>Foreversafe-Owner-Replacement-Pending</code> so clients warn on the next read or write.</li>
+<li><strong>Cancel.</strong> <code>cancelOwnerReplacementV1</code> takes <code>pendingSha256</code> and a signature by the <strong>current</strong> owner key over
+<code>enc(&quot;foreversafe/v3/cancel-replacement&quot;, vault_id, pending_sha256)</code>, context <code>foreversafe/v3/cancel</code>. The service
+verifies it with the public owner key it holds. The signature, not the session, authorises it, so a session-only
+attacker cannot defeat the real owner.</li>
+<li>If not cancelled by <code>pendingUntil</code> (24 hours), the service re-checks every entry's expected version and applies the whole
+request atomically. If any version moved meanwhile, the held request is dropped and the owner is told to redo it.</li>
+<li>A genuine recovery, where the old key is lost, therefore takes a day by design.</li>
+<li>Only one replacement may be pending. A second is 409 <code>replacement_pending</code>.</li>
+</ol>
+<p>This is a service-level safeguard. Clients still require collaborators to confirm the new owner key by check code
+(format.md 13.3), and an owner who holds <code>S</code> can verify the proof locally.</p>
+<h2 id="9-error-codes">9. Error codes</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Code</th>
+<th>Status</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>invalid_request</code></td>
+<td>400</td>
+<td>Malformed request, header, path or query</td>
+</tr>
+<tr>
+<td><code>unauthenticated</code></td>
+<td>401</td>
+<td>No valid session, or the account is not active</td>
+</tr>
+<tr>
+<td><code>step_up_required</code></td>
+<td>401</td>
+<td>Recent authentication needed</td>
+</tr>
+<tr>
+<td><code>csrf_invalid</code></td>
+<td>403</td>
+<td>Cookie session without a valid <code>Csrf-Token</code></td>
+</tr>
+<tr>
+<td><code>forbidden</code></td>
+<td>403</td>
+<td>Relationship exists but not the permission</td>
+</tr>
+<tr>
+<td><code>vault_suspended</code></td>
+<td>403</td>
+<td>An administrator suspended the vault</td>
+</tr>
+<tr>
+<td><code>not_found</code></td>
+<td>404</td>
+<td>No such object, or no relationship to it</td>
+</tr>
+<tr>
+<td><code>version_conflict</code></td>
+<td>409</td>
+<td>Stale <code>If-Match</code>, or the object already exists; carries <code>currentVersion</code>. Also a rotation commit whose <code>expectedChangeSeq</code> or <code>expectedEpoch</code> moved</td>
+</tr>
+<tr>
+<td><code>stale_policy</code></td>
+<td>409</td>
+<td>An item write at a generation other than the header's; carries <code>currentGeneration</code></td>
+</tr>
+<tr>
+<td><code>epoch_changed</code></td>
+<td>409</td>
+<td>The service was restored since the client's <code>epoch</code>; carries <code>currentEpoch</code></td>
+</tr>
+<tr>
+<td><code>retention_floor</code></td>
+<td>409</td>
+<td>A prune would delete a latest version or one inside the retention floor</td>
+</tr>
+<tr>
+<td><code>limit_reached</code></td>
+<td>409</td>
+<td>A count limit was reached</td>
+</tr>
+<tr>
+<td><code>replacement_pending</code></td>
+<td>409</td>
+<td>An owner replacement is already pending</td>
+</tr>
+<tr>
+<td><code>rotation_overdue</code></td>
+<td>423</td>
+<td>A removed collaborator's compartment is past the rotation grace</td>
+</tr>
+<tr>
+<td><code>restore_fence</code></td>
+<td>423</td>
+<td>A compartment restored from a backup older than its audited policy state is fenced until the owner repairs it</td>
+</tr>
+<tr>
+<td><code>precondition_required</code></td>
+<td>428</td>
+<td><code>If-Match</code> or <code>If-None-Match</code> missing</td>
+</tr>
+<tr>
+<td><code>too_large</code></td>
+<td>413</td>
+<td>A size limit was exceeded</td>
+</tr>
+<tr>
+<td><code>quota_exceeded</code></td>
+<td>413</td>
+<td>The owner's storage quota was exceeded</td>
+</tr>
+<tr>
+<td><code>invalid_object</code>, <code>unsupported_version</code>, <code>vault_id_mismatch</code></td>
+<td>422</td>
+<td>Body fails strict validation</td>
+</tr>
+<tr>
+<td><code>chain_not_extension</code>, <code>chain_too_long</code></td>
+<td>422</td>
+<td>An item's <code>seq</code> or <code>prev</code> is wrong, a root or header chain rewrites history, or a header chain is too long</td>
+</tr>
+<tr>
+<td><code>unauthorised_signer</code>, <code>owner_epoch_stale</code></td>
+<td>422</td>
+<td>Signature authority</td>
+</tr>
+<tr>
+<td><code>slot_set_mismatch</code>, <code>body_hash_mismatch</code></td>
+<td>422</td>
+<td>Public-field consistency</td>
+</tr>
+<tr>
+<td><code>use_tombstone</code>, <code>use_commit</code>, <code>precondition_missing</code>, <code>invalid_transition</code></td>
+<td>422</td>
+<td><code>DELETE</code> of an item (write a tombstone); a generation-raising header outside <code>commitV1</code>; a rotation commit without both preconditions; an item kind that is not a valid transition</td>
+</tr>
+<tr>
+<td><code>idempotency_mismatch</code></td>
+<td>422</td>
+<td>Same key, different request</td>
+</tr>
+<tr>
+<td><code>rate_limited</code></td>
+<td>429</td>
+<td><code>Retry-After</code> is set</td>
+</tr>
+<tr>
+<td><code>internal_error</code></td>
+<td>500</td>
+<td>Carries only <code>traceId</code></td>
+</tr>
+<tr>
+<td><code>owner_replacement_unavailable</code></td>
+<td>503</td>
+<td>The held replacement protocol is not implemented; no new replacement is applied</td>
+</tr>
+<tr>
+<td><code>unavailable</code></td>
+<td>503</td>
+<td>Service, store or authorization data unavailable; never allow</td>
+</tr>
+</tbody>
+</table>
+<h2 id="10-capacity-and-history-growth">10. Capacity and history growth</h2>
+<p>Because history is kept until the owner prunes, storage grows with every edit. Under the per-item design a version is one
+signed item event (about 10 KiB for a small secret) instead of a whole compartment. An illustrative estimate, not a
+measurement; the per-record column is what the earlier design would have cost:</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Pattern (per user)</th>
+<th>Per day, per item</th>
+<th>Per day, per record (earlier design)</th>
+<th>Per year, per item</th>
+<th>Days until a 5 GiB quota, per item</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Light: 20 edits a day, 40 KiB compartment</td>
+<td>0.2 MiB</td>
+<td>0.8 MiB</td>
+<td>0.07 GiB</td>
+<td>more than 25,000</td>
+</tr>
+<tr>
+<td>Heavy: 100 edits a day, 200 KiB compartment</td>
+<td>1 MiB</td>
+<td>20 MiB</td>
+<td>0.4 GiB</td>
+<td>about 5,000</td>
+</tr>
+</tbody>
+</table>
+<p>For 100 users the light pattern is about 7 GiB a year in total and the heavy pattern about 40 GiB. Larger values cost more
+per edit (a 1 MiB document is about 1.4 MiB per version), and the storage of <strong>many small secrets</strong> is higher than
+before: about 10 KiB each at rest against a few hundred bytes inside a record (item-objects.md 9.2). The owner sees usage
+in <code>getVaultV1</code> and <code>getLimitsV1</code>, the client warns at 80% of quota, and pruning frees space (never the latest version
+and never inside the 30 day floor). Operators should alert on total database size and the largest owners (TASK-061). If
+heavy use is expected, the choices are a larger quota, an opt-in retention policy per vault, or moving bodies to an object
+store; none changes this API.</p>
+<h2 id="11-backup-restore-and-availability">11. Backup, restore and availability</h2>
+<h3 id="111-design">11.1 Design</h3>
+<p>Synchronous standby in a second zone; WAL archived continuously (archive timeout 60 s) to storage in a separate account;
+base backups daily; point-in-time recovery retained for 35 days (<em>assumption</em>). Because deleted and pruned ciphertext remains
+in backups until they expire, deletion cannot mean immediate erasure (HT-43); the user guide must say so.</p>
+<h3 id="112-what-a-restore-changes">11.2 What a restore changes</h3>
+<p>A restore to a point in time loses writes after that point, including <strong>relationship changes</strong>. A lost removal would silently
+restore a former collaborator's service access. Therefore:</p>
+<ol>
+<li>The service writes relationship, account-state, owner-replacement and <strong>per-compartment policy</strong> events to the separate
+append-only audit stream (HT-7, TASK-061) as well as the database, under a <strong>fail-closed commit protocol</strong> with a
+durable transaction id: (a) append an <code>intent</code> record carrying the id and wait for its durable acknowledgement; (b)
+commit the database transaction, storing the id with the change; (c) append a <code>commit</code> record, and only then answer
+the caller. If (a) cannot be acknowledged the operation fails with 503 and nothing is committed. If (c) cannot be
+appended the caller gets 503 (a retry with the same <code>Idempotency-Key</code> returns the stored result), and the <code>intent</code>
+stays <strong>unresolved</strong>. After a crash or a restore every unresolved <code>intent</code> is resolved <strong>conservatively</strong>: a removal
+is treated as applied, and an unresolved policy intent <strong>fences</strong> its compartment (<code>restore_fence</code>) until an
+owner-confirmed repair, because the stream cannot say whether the database commit happened. So no acknowledged change
+can be missing from the stream.</li>
+<li>After any restore the service starts <strong>read-only</strong>, replays relationship and state changes from that stream newer than
+the restore point, and only then accepts writes. If the stream cannot be shown to be complete up to the restore point,
+the service stays read-only.</li>
+<li>Clients that hold a newer head than the restored service report <code>rollback</code> (sync.md 9). If the client's cached verified
+event strictly extends what the service now serves for an item, the client may offer to <strong>re-publish</strong> it with
+<code>If-Match</code> on the current version; the service's <code>seq</code> and <code>prev</code> check passes because the served event is an
+ancestor. A malicious restore is indistinguishable from this and the user is told so.</li>
+<li><strong>Restore epoch.</strong> The epoch is allocated from the <strong>audit stream</strong>, which survives the restore: the procedure appends a
+<code>restore</code> record and takes the next value from it, then writes that value into <code>service_state.restore_epoch</code>. Restoring
+the same backup twice therefore yields two different epochs. Clients compare it for inequality: a client that presents a
+different epoch to the change feed or a rotation commit gets 409 <code>epoch_changed</code>, discards its cursor and relists,
+because a restore can move <code>change_seq</code> backwards and reuse values.</li>
+<li><strong>Policy fence.</strong> The audit stream records, per compartment, the highest <code>policy_generation</code> committed and the hash
+of each header. After the replay, any compartment whose restored header is at a lower generation than the audited one
+is <strong>fenced</strong>: item writes get 423 <code>restore_fence</code>. The fence is cleared only by an <strong>owner-confirmed repair</strong>. The
+owner reads the ordered audit evidence through <code>listCompartmentAuditV1</code> (policy commits, header hashes, relationship
+additions and removals with the account's display name) and the repair commit carries <code>reviewedAuditSeq</code>, the last
+audit entry the owner reviewed. The service clears the fence only if the new header's generation is above the
+audited one <strong>and</strong> <code>reviewedAuditSeq</code> covers every relationship removal recorded for the compartment, so a removal
+made after an audited header cannot be skipped. The service cannot map accounts to key slots, so the owner client shows
+the removals beside the slot list and requires an explicit keep or revoke for every slot; a rotation never wraps the new
+DEK to a slot the owner has not confirmed. The repair is either a republished header that matches the audited
+generation and hash, followed by any further revocations, or a fresh rotation from the restored header. This stops the
+remaining users writing new ciphertext under a DEK that a removed holder knows.</li>
+<li>TASK-062 exercises all of it against the RPO and RTO.</li>
+</ol>
+<p>The implementation exposes <code>BeginRestore</code>/<code>CompleteRestore</code> operations and keeps PostgreSQL in <code>read_only</code> mode until
+audit continuity is checked. Writes receive <code>503 restore_read_only</code>; <code>/live</code> remains available while <code>/ready</code> reports
+<code>DOWN</code>. This mechanism is independently deployable from the later infrastructure measurements.</p>
+<p>TASK-062 operational recovery exercise:</p>
+<ul>
+<li>Record the database and audit-stream backup watermark, start time, service state and any test relationship or policy
+change before the restore.</li>
+<li>Restore the database and audit stream into an isolated environment. Do not copy private keys or plaintext test fixtures
+into the operator environment.</li>
+<li>Confirm the restored service cannot accept writes until restore epoch and compartment audit replay complete. The
+restore must advance the global epoch, reset the compartment change cursor, add a <code>restore</code> audit entry and fence the
+compartment.</li>
+<li>Replay relationship, account-state, owner-replacement and compartment-policy audit entries. Remove stale relationships
+conservatively and require owner-confirmed repair for unresolved policy intents.</li>
+<li>Relist with the new epoch, verify an older client cursor returns <code>409 epoch_changed</code>, and verify a cached client head
+that strictly extends the restored ancestor can re-publish under the current version.</li>
+<li>Retain timestamps and raw, redacted results for standby failover and point-in-time restore duration. Compare standby
+failover with the 99.95% availability target and point-in-time restore with the 1 hour RTO; storage size and actual
+backup infrastructure determine whether the measured RTO is achievable.</li>
+<li>Repeat the exercise for a second restore of the same backup and require a different restore epoch. The exercise does
+not claim to recover lost device keys, and it does not make backups a freshness anchor.</li>
+</ul>
+<h3 id="113-availability-measures">11.3 Availability measures</h3>
+<p>Two or more API instances behind a load balancer; <code>/healthz</code> (process) and <code>/readyz</code> (database and relationship store);
+graceful shutdown; migrations expand then contract; no endpoint depends on an external service that can fail open
+(authorization failures return 503).</p>
+<h2 id="12-service-safe-code-and-the-contract-tests">12. Service-safe code and the contract tests</h2>
+<h3 id="121-the-import-boundary">12.1 The import boundary</h3>
+<p>The hosted service verifies signatures but must not be able to decrypt. <code>internal/crypto</code> mixes both: the length-prefixed
+encoding helpers (<code>Enc</code>, <code>Dec</code>, <code>U32</code>, <code>U64</code>, <code>I64</code>), the base64url <code>Bytes</code> type, the fingerprint helpers and the
+fixed-size constants sit beside HPKE, ML-KEM, Argon2id and AEAD code, and <code>internal/vault</code> mixes record types with
+decryption. The design splits out two leaf packages (built by TASK-068, no behaviour change):</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Package</th>
+<th>Holds</th>
+<th>May import</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>internal/enc</code></td>
+<td><code>Enc</code>, <code>Dec</code>, <code>U32</code>, <code>U64</code>, <code>I64</code>, <code>Bytes</code> (JSON base64url), the size constants</td>
+<td>the standard library, <code>internal/strictjson</code></td>
+</tr>
+<tr>
+<td><code>internal/recordchain</code></td>
+<td>header and root envelope types, item event types, strict parsing, event messages and hashes, signature verification, slot folding, owner epochs, checkpoints, cutover lists, heads and ancestry checks</td>
+<td><code>bytes</code>, <code>crypto/mldsa</code>, <code>crypto/sha256</code>, <code>encoding/binary</code>, <code>encoding/hex</code>, <code>encoding/json</code>, <code>errors</code>, <code>fmt</code>, <code>slices</code>, <code>strings</code>, <code>internal/enc</code>, <code>internal/strictjson</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>internal/crypto</code> and <code>internal/vault</code> then import these and re-export the old names so callers do not change. The hosted
+service imports only <code>internal/recordchain</code> and <code>internal/enc</code> from this repository. A test on the service's full
+dependency graph (like the existing one for the static server, which stays as is) forbids <code>crypto/hpke</code>, <code>crypto/mlkem</code>,
+<code>crypto/hkdf</code>, <code>golang.org/x/crypto</code>, <code>internal/crypto</code>, <code>internal/vault</code>, <code>internal/app</code>, <code>internal/shamir</code> and
+<code>internal/storage</code>.</p>
+<p>The verifier's test checks the direct-import allowlist above and the resolved production dependency graph, including
+transitive imports, for the current host, Linux/macOS/Windows on amd64 and arm64, and js/wasm under the active build
+tags. Other target or optional-tag combinations require their own checks. Standard-library implementation dependencies
+are allowed except for the forbidden packages; non-standard dependencies must be one of the three leaf packages.
+The shared verifier accepts an optional trusted owner-proof checker rather than a secret. Client code can supply one
+using <code>internal/crypto</code>; hosted code must leave it unset, so replacement events remain explicitly unproven.</p>
+<h3 id="122-what-is-already-enforced">12.2 What is already enforced</h3>
+<p>api/contract_test.go (not published on this site) reads the contract and fails if: an operation lacks an id, a 401, a 429
+or a 503; a state-changing operation lacks <code>Idempotency-Key</code> or the CSRF parameter (the read-only account lookup is the one
+exemption); any property or parameter name looks like a secret (<code>passphrase</code>, <code>password</code>, <code>secret</code>, <code>privateKey</code>,
+<code>keyFile</code>, <code>seed</code>, <code>plaintext</code>, <code>dek</code>, <code>credential</code>); or an object body uses a JSON-suffixed media type. Each guard was
+mutation-checked to fail when its rule is broken.</p>
+<h3 id="123-to-be-added-with-the-implementation">12.3 To be added with the implementation</h3>
+<p>Contract conformance tests that run the generated server against this specification (TASK-054), a canary-secret end to end
+test that searches all traffic, storage and logs (TASK-063), and the dependency-graph test above (TASK-054).</p>
+<h2 id="13-scenario-review">13. Scenario review</h2>
+<p>Expected results; TASK-052 to TASK-054 and TASK-061 turn them into tests.</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Scenario</th>
+<th>Expected</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R-1</td>
+<td>A collaborator reads <code>root</code>, or <code>getVaultV1</code>, or commits</td>
+<td>404</td>
+</tr>
+<tr>
+<td>R-2</td>
+<td>An account with no relationship reads any object; a collaborator reads another compartment's header or item</td>
+<td>404 in both cases</td>
+</tr>
+<tr>
+<td>R-3</td>
+<td>A collaborator writes a header, deletes a compartment, prunes, reads versions older than their relationship, or manages collaborators</td>
+<td>403 (404 for versions that predate the relationship)</td>
+</tr>
+<tr>
+<td>R-4</td>
+<td><code>putObjectV1</code> without <code>If-Match</code> or <code>If-None-Match</code></td>
+<td>428</td>
+</tr>
+<tr>
+<td>R-5</td>
+<td>A stale <code>If-Match</code></td>
+<td>409 with <code>currentVersion</code>, no body, nothing stored</td>
+</tr>
+<tr>
+<td>R-6</td>
+<td>The same <code>Idempotency-Key</code> and body twice</td>
+<td>One new version; the second call returns the first result</td>
+</tr>
+<tr>
+<td>R-7</td>
+<td>The same key with a different body</td>
+<td>422 <code>idempotency_mismatch</code>, nothing stored</td>
+</tr>
+<tr>
+<td>R-8</td>
+<td>A collaborator writes an item signed by a key that is not an active slot</td>
+<td>422 <code>unauthorised_signer</code></td>
+</tr>
+<tr>
+<td>R-9</td>
+<td>A collaborator writes a header, or adds a slot with no owner-signed enrolment event</td>
+<td>403; 422 <code>slot_set_mismatch</code></td>
+</tr>
+<tr>
+<td>R-10</td>
+<td>A collaborator writes an item whose <code>seq</code> is not stored plus one, or whose <code>prev</code> is not the stored event hash, with the right <code>If-Match</code></td>
+<td>422 <code>chain_not_extension</code></td>
+</tr>
+<tr>
+<td>R-11</td>
+<td>An item whose <code>SHA-256(nonce || ciphertext)</code> does not match the submitted body, or whose nonce was replaced</td>
+<td>422 <code>body_hash_mismatch</code></td>
+</tr>
+<tr>
+<td>R-12</td>
+<td>An item body of 3 MiB plus one byte; a header policy chain of 257 events; the 10,001st item</td>
+<td>413 <code>too_large</code>; 422 <code>chain_too_long</code>; 409 <code>limit_reached</code></td>
+</tr>
+<tr>
+<td>R-13</td>
+<td>A commit with one stale entry among several</td>
+<td>409, no entry applied, no version created</td>
+</tr>
+<tr>
+<td>R-14</td>
+<td>A commit fails on the last entry (injected)</td>
+<td>Rollback; objects, quota and idempotency unchanged</td>
+</tr>
+<tr>
+<td>R-15</td>
+<td>A write races the owner removing that collaborator</td>
+<td>Strict order by lock: whichever commits first decides; never a write after the removal commits</td>
+</tr>
+<tr>
+<td>R-16</td>
+<td>After a removal, another collaborator writes within the grace; then after it</td>
+<td><code>Foreversafe-Rotation-Pending: true</code>; then 423 <code>rotation_overdue</code>; the owner's rotation commit clears it</td>
+</tr>
+<tr>
+<td>R-17</td>
+<td>A write would exceed the quota</td>
+<td>413 <code>quota_exceeded</code>, nothing stored; after a prune it succeeds</td>
+</tr>
+<tr>
+<td>R-18</td>
+<td><code>beforeVersion</code> greater than the current version</td>
+<td>400; the latest version is never deleted</td>
+</tr>
+<tr>
+<td>R-19</td>
+<td>Delete a vault, restore within 30 days, then after purge</td>
+<td>204, 204, then 404</td>
+</tr>
+<tr>
+<td>R-20</td>
+<td>A pending vault is listed by another device, then expires</td>
+<td>Hidden unless <code>includePending</code> by the owner; purged after 72 hours</td>
+</tr>
+<tr>
+<td>R-21</td>
+<td>The relationship store is unavailable</td>
+<td>503 on every authorised operation, never allow</td>
+</tr>
+<tr>
+<td>R-22</td>
+<td>A step-up operation with an old session</td>
+<td>401 <code>step_up_required</code> with <code>max_age</code>; succeeds after re-authentication</td>
+</tr>
+<tr>
+<td>R-23</td>
+<td>A cookie session without <code>Csrf-Token</code> on a write</td>
+<td>403 <code>csrf_invalid</code></td>
+</tr>
+<tr>
+<td>R-24</td>
+<td>The eleventh account lookup in a minute</td>
+<td>429 with <code>Retry-After</code></td>
+</tr>
+<tr>
+<td>R-25</td>
+<td>A root write contains <code>owner_replaced</code></td>
+<td>202 with <code>pendingUntil</code>; objects unchanged; owner and collaborators notified; warning header present</td>
+</tr>
+<tr>
+<td>R-26</td>
+<td>The pending replacement is cancelled with a valid signature from the current owner key, then with a bad signature, then by a session only</td>
+<td>204; 422; the session alone cannot cancel (the request needs the signature)</td>
+</tr>
+<tr>
+<td>R-27</td>
+<td>The delay passes with a moved version</td>
+<td>The held request is dropped, the owner told; no partial application</td>
+</tr>
+<tr>
+<td>R-28</td>
+<td>A second <code>owner_replaced</code> while one is pending</td>
+<td>409 <code>replacement_pending</code></td>
+</tr>
+<tr>
+<td>R-29</td>
+<td>A collaborator reads an object response</td>
+<td>No author identifiers or other collaborators appear anywhere in it</td>
+</tr>
+<tr>
+<td>R-30</td>
+<td>Restore from a backup, then replay the audit stream</td>
+<td>A removal made after the restore point is reapplied before writes resume</td>
+</tr>
+<tr>
+<td>R-31</td>
+<td>A client holds a newer item event than the restored service</td>
+<td>Reports rollback; offers re-publish; the service accepts it when it extends the served event</td>
+</tr>
+<tr>
+<td>R-32</td>
+<td>Two collaborators write different items of one compartment at once</td>
+<td>Both succeed; neither gets 409</td>
+</tr>
+<tr>
+<td>R-33</td>
+<td>Two collaborators write the same item from the same version</td>
+<td>The second gets 409 <code>version_conflict</code> with <code>currentVersion</code>, no body, nothing stored</td>
+</tr>
+<tr>
+<td>R-34</td>
+<td>An item write at generation <code>g</code> after the header committed <code>g+1</code>, including one that waited on the compartment lock behind the rotation</td>
+<td>409 <code>stale_policy</code> with <code>currentGeneration</code>; never stored at <code>g</code></td>
+</tr>
+<tr>
+<td>R-35</td>
+<td>A rotation commit with an <code>expectedChangeSeq</code> that an item write has since advanced, or an <code>expectedEpoch</code> that a restore changed</td>
+<td>409; nothing stored</td>
+</tr>
+<tr>
+<td>R-36</td>
+<td><code>listCompartmentChangesV1</code> with <code>after=0</code>, then with the returned cursor after more writes, under concurrent writers</td>
+<td>Every item appears once with its latest version; no committed change is skipped</td>
+</tr>
+<tr>
+<td>R-37</td>
+<td><code>listCompartmentChangesV1</code> with an <code>epoch</code> older than <code>restore_epoch</code></td>
+<td>409 <code>epoch_changed</code> with <code>currentEpoch</code></td>
+</tr>
+<tr>
+<td>R-38</td>
+<td>A collaborator <code>DELETE</code>s an item; a prune targets a latest version or one inside the retention floor</td>
+<td>422 <code>use_tombstone</code>; 409 <code>retention_floor</code></td>
+</tr>
+<tr>
+<td>R-39</td>
+<td>A compartment restored to a lower generation than the audit stream records</td>
+<td>Item writes get 423 <code>restore_fence</code> until an owner-confirmed repair</td>
+</tr>
+<tr>
+<td>R-40</td>
+<td>A relationship removal while the audit stream is unavailable</td>
+<td>503; the removal is neither committed nor acknowledged</td>
+</tr>
+<tr>
+<td>R-41</td>
+<td>The same backup is restored twice</td>
+<td>The two restores have different <code>restore_epoch</code> values, both taken from the audit stream</td>
+</tr>
+</tbody>
+</table>
+<h2 id="14-compliance-notes-nothing-required-yet">14. Compliance notes (nothing required yet)</h2>
+<p>Recorded so they are not rediscovered; none is a requirement today.</p>
+<ul>
+<li><strong>Data residency.</strong> One region, one database. Backups and the audit stream must stay in the chosen region if a rule
+appears.</li>
+<li><strong>Personal data held by the service.</strong> Email or handle, display name, authentication metadata, IP addresses,
+relationships and activity times. Vault content and key names are not held. Erasure of an account conflicts with the
+retained audit trail and with backups; a retention and erasure policy is needed before a privacy review.</li>
+<li><strong>Audit retention.</strong> The service audit log has no required period. Assumed one year until stated (TASK-061).</li>
+<li><strong>Frameworks (for example ISO 27001, SOC 2).</strong> The design already produces evidence for access control, change control,
+logging, encryption in transit and backup; encryption at rest of the database volume is an additional operator control
+and is not a substitute for client-side encryption.</li>
+<li><strong>Not claimed.</strong> No certification, audit or &quot;zero-knowledge&quot; claim (RG-5).</li>
+</ul>
+<h2 id="15-out-of-scope-for-the-first-release">15. Out of scope for the first release</h2>
+<p>A witness endpoint for head attestations (sync.md 9.4, reserved <code>/api/v1/vaults/{v}/objects/{o}/attestations</code>);
+read-only collaborators (TASK-066); ownership transfer; object-store tiering; per-vault retention policies; webhooks.</p>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

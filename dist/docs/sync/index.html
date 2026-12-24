@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Synchronization — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        <p><span class="wds-badge wds-badge--warning">Draft design</span> This document is a design reference, not a production guarantee.</p>
+        <h1 id="hosted-synchronisation-offline-editing-and-freshness-draft-design">Hosted synchronisation, offline editing and freshness: draft design</h1>
+<blockquote>
+<p><strong>Amended 2026-12-18 (TASK-080)</strong> for per-item objects (<a href="/docs/item-objects/">item-objects.md</a>, D-24 to D-30). The unit of
+sync is the <strong>item</strong>: sections 2 to 5 and 10 are rewritten and scenarios S-1 to S-4 and S-20 are replaced. Sections 6
+to 9 and 11 to 14 stand, with &quot;record&quot; read as &quot;item&quot; where the text is about content and &quot;header&quot; where it is about
+policy.</p>
+</blockquote>
+<p><strong>Status: a design for TASK-050, approved 2026-12-17 (section 14), amended as above. Nothing here is implemented.</strong> It builds on <a href="/docs/format/#15-per-item-objects-normative-phase-3-design">format.md section 15</a>,
+<a href="/docs/authorization/">authorization.md</a>, <a href="/docs/enrolment/">enrolment.md</a> and
+<a href="/docs/threat-model/#7-phase-3-hosted-deployment-threat-model">threat-model.md section 7</a>.</p>
+<p>Decisions already taken: users must be able to edit offline and reconcile later; the service never merges, because it
+cannot read content (format.md 15.5); each <strong>item</strong> is its own versioned object, so a conflict is a conflict on one
+secret (D-24, which replaces D-2's per-record granularity); the service enforces a version precondition on every write;
+owner policy changes are owner-only (D-1); rotation is flagged and writes continue (D-14); a stale write is rebased and
+becomes the next version, with the replaced value kept and flagged (D-25, which supersedes the earlier &quot;never
+last-writer-wins&quot; decision and D-22 for items).</p>
+<h2 id="1-principles">1. Principles</h2>
+<ol>
+<li><strong>No silent data loss.</strong> A user's change is either applied, or kept as recoverable history and <strong>flagged to the
+person whose value was replaced</strong>, or kept locally as orphaned work they can export. It is never dropped without
+anyone being told (D-25).</li>
+<li><strong>Local first, then ack.</strong> A change is saved durably on the device before the interface says &quot;saved&quot;.</li>
+<li><strong>The client merges, on plaintext, the service only orders.</strong> Conflict handling happens in the client against
+decrypted records.</li>
+<li><strong>State is never implied.</strong> The interface shows whether a record is synced, waiting, in conflict, unverified or
+failed. &quot;Verified fresh&quot; is never claimed without an anchor.</li>
+<li><strong>Refuse rather than guess</strong> when history looks wrong: rollback, fork, bad signature, or an unknown owner key.</li>
+<li><strong>Policy changes need to be online.</strong> Enrolling or retiring a key, rotating, creating or deleting a compartment, and
+replacing the owner key are online-only owner operations in the first release. Item edits are the offline operations.</li>
+</ol>
+<h2 id="2-local-state-on-a-device">2. Local state on a device</h2>
+<p>A device keeps, per signed-in user and vault, in durable storage (IndexedDB in the browser, an equivalent in the desktop
+WebView):</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Store</th>
+<th>Holds</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bases</code></td>
+<td>For each accessible header, item and the root: the last verified object bytes exactly as served, plus the service <code>version</code>. For items this includes the last live plaintext's ciphertext, so a restore after a tombstone can use it</td>
+<td>Ciphertext only. Lets the user read offline after unlocking</td>
+</tr>
+<tr>
+<td><code>heads</code></td>
+<td>For each object: highest accepted head (an item's <code>{seq, event_hash}</code>, a header's chain head), the service <code>version</code>, when it was seen, how it was accepted (<code>synced</code>, <code>acknowledged-unverified</code>, <code>imported</code>, <code>unverified jump</code>), and for items the <code>op_id</code>s this device originated</td>
+<td>Extends the existing per-vault head store, which survives deleting a vault. Never decreases except by an explicit user override</td>
+</tr>
+<tr>
+<td><code>cursors</code></td>
+<td>Per compartment: <code>{restore_epoch, change_seq}</code> last fully processed (item-objects.md 4.2), stored in the same transaction as the heads it covers</td>
+<td>A cleared store simply relists from 0</td>
+</tr>
+<tr>
+<td><code>pins</code></td>
+<td>The owner key history by epoch, <code>vault_id</code>, compartment ids (enrolment.md 4.1)</td>
+<td>Confirmed by check code</td>
+</tr>
+<tr>
+<td><code>pending</code></td>
+<td>The queue of local operations and <strong>prepared requests</strong> (sections 3 and 4)</td>
+<td>Sealed</td>
+</tr>
+<tr>
+<td><code>conflicts</code></td>
+<td>Local notes about unresolved overwrites, unverified jumps and orphaned work</td>
+<td>No plaintext</td>
+</tr>
+<tr>
+<td><code>device</code></td>
+<td>A random device id used for idempotency keys</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>Persistent storage is requested and its state is shown (the existing behaviour, threat T-16). A cleared store loses
+pending work, which is why section 3.4 insists on an unsynced counter and an export.</p>
+<h2 id="3-offline-editing">3. Offline editing</h2>
+<h3 id="31-what-may-be-done-offline">3.1 What may be done offline</h3>
+<p>Reading any item whose base is cached, after unlocking the key file; and item operations: add, update, remove and
+rename. Everything in principle 6 of section 1 is refused with a message saying it needs a connection.</p>
+<h3 id="32-the-pending-operation">3.2 The pending operation</h3>
+<p>An edit changes the local working copy at once and appends one <strong>operation</strong> to <code>pending</code>. An operation is a <strong>field
+change</strong> applied to whatever the item is when it is flushed, not a snapshot:</p>
+<pre><code>op = { op_id: 128 random bits, vault_id, compartment_id, item_id,
+       base_seq,                       # the item's version the user was looking at (0 for an add)
+       type: add | set | remove,
+       set: { name?, kind?, mime?, value? },   # only the fields the user changed
+       client_time }
+</code></pre>
+<p><strong>Sealing.</strong> <code>pending</code> holds only ciphertext. Each operation is sealed with XChaCha20-Poly1305 under a queue key derived
+from the user's own key material:</p>
+<pre><code>Q = HKDF-SHA256(ikm = key-file seed, salt = vault_id || compartment_id, info = &quot;foreversafe/v3/pending-queue&quot;)
+aad = enc(&quot;foreversafe/v3/pending&quot;, vault_id, compartment_id, op_id, device_id)
+</code></pre>
+<p>The queue key does <strong>not</strong> come from the DEK. A DEK can be rotated while the operations wait (section 7); a queue sealed
+under it would become unreadable and the work would be lost. The key-file seed is what the user unlocks anyway. Tampering
+with a queued operation fails authentication and the operation is flagged (S-19), not applied.</p>
+<h3 id="33-sync-only-while-unlocked">3.3 Sync only while unlocked</h3>
+<p>Producing events needs the signing key, so flushing happens only in an unlocked session. While locked the queue stays
+sealed. A session flushes automatically, in the background, and on demand.</p>
+<h3 id="34-not-losing-the-queue">3.4 Not losing the queue</h3>
+<ul>
+<li>The interface always shows the number of unsynced changes per vault.</li>
+<li>Signing out, locking with pending work, or closing the page shows a choice: <strong>sync now</strong>, <strong>export unsynced changes</strong>
+(a sealed file only that user's key can read), or <strong>keep on this device</strong>. There is no &quot;discard&quot; without an explicit
+confirmation that names the number of changes.</li>
+<li>Browser storage can be evicted; this remains a residual loss risk (S-14), stated in the user guide.</li>
+<li>A cap on queue size (operations and bytes, set from D-10) stops further offline edits with a clear message instead of
+failing later.</li>
+</ul>
+<h2 id="4-flushing">4. Flushing</h2>
+<p>One flusher per record at a time, enforced with a lock across tabs (Web Locks or an IndexedDB lease). Per record:</p>
+<p>One flusher per <strong>item</strong> at a time, enforced with a lock across tabs (Web Locks or an IndexedDB lease). Items are
+independent, so different items flush in parallel and never conflict. Per item:</p>
+<ol>
+<li><strong>Prepare.</strong> Fetch the current item (or take the cached one if the device already has the latest <code>eventHash</code>), verify
+it with the rules of format.md 15.4, and <strong>replay the queued operations in order on the current plaintext</strong>
+(section 5). Fold them into one event carrying their <code>op_ids</code>, with <code>base_seq</code> set to the oldest base the operations
+were made from. Seal and sign it.</li>
+<li><strong>Persist the prepared request</strong>: the exact request bytes and its <code>Idempotency-Key</code> go into the sealed <code>pending</code>
+store <strong>before</strong> anything is sent. A crash or timeout always <strong>resends those bytes</strong>; the event is never rebuilt,
+because a new nonce and signature would be a different body under the same key.</li>
+<li><strong>Write</strong> with <code>If-Match: &lt;version&gt;</code> and that <code>Idempotency-Key</code>.</li>
+<li><strong>On success</strong>, in one local transaction: store the new base, advance the head and cursor, record the <code>op_ids</code> as
+originated here, and remove the applied operations and the prepared request.</li>
+<li><strong>On a version conflict</strong>, go to section 5. A new prepared request replaces the old one.</li>
+</ol>
+<h3 id="41-responses-and-retries">4.1 Responses and retries</h3>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Response or event</th>
+<th>Meaning</th>
+<th>Client action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>200, 201</td>
+<td>Accepted</td>
+<td>Step 4 above</td>
+</tr>
+<tr>
+<td>409 <code>version_conflict</code></td>
+<td>The item moved</td>
+<td>Fetch, verify, rebase and write the next version (section 5)</td>
+</tr>
+<tr>
+<td>409 <code>stale_policy</code></td>
+<td>The compartment's policy generation moved (rotation or revocation)</td>
+<td>Fetch and verify the <strong>header</strong>; if the key is still active, re-unwrap, replay at the new generation and retry; otherwise orphan the operations (section 7)</td>
+</tr>
+<tr>
+<td>409 <code>epoch_changed</code></td>
+<td>The service was restored</td>
+<td>Discard the cursor, relist from 0, report any rollback (item-objects.md 4.2)</td>
+</tr>
+<tr>
+<td>422</td>
+<td>The body failed the service's public-field checks</td>
+<td>Stop, keep operations, show an error. Retrying cannot help; this indicates a client or tamper problem</td>
+</tr>
+<tr>
+<td>401</td>
+<td>Session ended or step-up needed</td>
+<td>Re-authenticate, then continue</td>
+</tr>
+<tr>
+<td>403 or 404 on an item that was accessible</td>
+<td>Relationship removed (authorization.md)</td>
+<td>Section 7</td>
+</tr>
+<tr>
+<td>423 <code>rotation_overdue</code>, <code>restore_fence</code></td>
+<td>The owner must rotate or repair the compartment</td>
+<td>Keep the operations queued; tell the user</td>
+</tr>
+<tr>
+<td>429</td>
+<td>Rate limited</td>
+<td>Wait for <code>Retry-After</code>, then back off</td>
+</tr>
+<tr>
+<td>503, timeout, network down</td>
+<td>Service unavailable</td>
+<td>State <code>offline</code>; exponential backoff with jitter from 1 s to 5 min; edits continue to queue</td>
+</tr>
+</tbody>
+</table>
+<p>Retries are safe because of idempotency: a repeat with the same key and body returns the original result and adds no
+event; the same key with a different body is <code>422</code> (hosted-api.md section 4).</p>
+<h3 id="42-crashes">4.2 Crashes</h3>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Crash point</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Before the operation is stored</td>
+<td>The interface had not said &quot;saved&quot;; nothing to recover</td>
+</tr>
+<tr>
+<td>After storing, before flushing</td>
+<td>The queue is flushed at the next unlocked session</td>
+</tr>
+<tr>
+<td>After preparing, before or while sending</td>
+<td>The stored prepared request is resent byte for byte; the same key returns the original result if the service had accepted it (S-5)</td>
+</tr>
+<tr>
+<td>After the service accepted, before the local transaction</td>
+<td>The resend returns the original success and the client finishes step 4 (S-5)</td>
+</tr>
+<tr>
+<td>As above, but the idempotency window has passed</td>
+<td>The resend gets <code>409</code>. The client walks the item's versions back to its <code>base_seq</code> and looks for its own <code>op_id</code>s; if found, the operations are treated as applied. If a needed version has been pruned the client <strong>does not guess</strong>: the operations stay queued as <code>Needs attention</code> (S-6)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="5-conflicts">5. Conflicts</h2>
+<p>There is no conflict <em>state</em> any more: a stale write is <strong>rebased and becomes the next version</strong> (last write wins), and
+the replaced value is kept and flagged. The full procedure, the &quot;changed by&quot; and &quot;restored by&quot; notices and the cases are in
+<a href="/docs/item-objects/#5-concurrency-last-write-wins-with-a-visible-marker">item-objects.md section 5</a>. In summary:</p>
+<ol>
+<li>On <code>409 version_conflict</code> the client fetches the current event, verifies it (format.md 15.4: signature, signer
+authority, cutover, ancestry), and <strong>replays its field operations on the current plaintext</strong>, so a rename and a
+value change by different people both survive and only two changes to the <strong>same field</strong> are last-write-wins.</li>
+<li>It writes the next <code>seq</code> with <code>base_seq</code> unchanged. <code>base_seq</code> below the previous <code>seq</code> is the author's signed claim
+that they wrote without seeing the intervening versions.</li>
+<li>It retries up to five times with jitter; then the operations stay queued as <code>contended</code>.</li>
+<li>The writer is told what was replaced and can <strong>Compare</strong> or <strong>Restore</strong> it. The replaced author's client examines
+every version after its own head; a version that did not originate from its own <code>op_id</code>s (not a signer comparison,
+so a second device with the same key is flagged) and changes a field it last set puts the item in <strong>Needs attention</strong>
+as &quot;changed by <!-- raw HTML omitted -->&quot;. A tombstone followed by a live event is reported to the deleting author as &quot;restored by&quot;.</li>
+<li>A removal against a changed item writes the tombstone and flags it; an edit against a tombstoned item restores it
+from the local base (or the earlier version, if readable) and flags it; with neither available the operation stays
+queued as <code>Needs attention</code> and nothing is guessed.</li>
+<li>Only an item whose chain does <strong>not</strong> extend what the client holds is a rollback or fork (section 9), not a conflict,
+and nothing is rebased.</li>
+</ol>
+<p>The user reconciles with the other author <strong>out of band</strong>; the system's guarantee is that the replaced value is
+recoverable (service history, the replaced author's local base and the writer's fetched copy) and visible.</p>
+<h2 id="6-owner-operations-and-offline">6. Owner operations and offline</h2>
+<p>Policy-changing operations are online-only (principle 6 in section 1). They use a version-checked multi-object commit (format.md 12.6) and
+refuse to proceed on a stale base: the owner client fetches, verifies, and asks again. An owner's item edits behave like
+a collaborator's.</p>
+<h2 id="7-policy-changes-while-a-device-is-offline">7. Policy changes while a device is offline</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Change while offline</th>
+<th>On reconnect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The user's account lost its relationship (removed, suspended or deprovisioned)</td>
+<td><code>403</code> or <code>404</code>. State <code>revoked</code>. Queued operations are <strong>orphaned</strong>: kept locally, never submitted, listed, and exportable as a sealed file. The user is told plainly and the service is not asked again until the state changes</td>
+</tr>
+<tr>
+<td>The user's key was retired</td>
+<td>The record opens no longer (no slot). State <code>revoked</code>; same handling</td>
+</tr>
+<tr>
+<td>The DEK was rotated and the user's key kept</td>
+<td>The client re-unwraps from its new slot, re-verifies, and rebases. The queue still opens because it does not depend on the DEK</td>
+</tr>
+<tr>
+<td>Another key was enrolled or retired</td>
+<td>Seen as a higher <code>policy_generation</code> or changed slots; verified (12.5); no effect on the queue</td>
+</tr>
+<tr>
+<td>The owner key epoch moved</td>
+<td>New owner-signed events are held back until the user confirms the owner key (format.md 13.3); the user's own writes continue</td>
+</tr>
+<tr>
+<td>The record was deleted or withdrawn</td>
+<td>State <code>unavailable</code>; operations kept as orphaned</td>
+</tr>
+</tbody>
+</table>
+<p>A removed or revoked writer's queued edits are never silently pushed, and never silently thrown away. If the owner wants
+the content, the former collaborator can hand over the exported file out of band; that is a human decision.</p>
+<h2 id="8-what-the-client-shows">8. What the client shows</h2>
+<p>Per vault and per record:</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Status</th>
+<th>Meaning</th>
+<th>Reads</th>
+<th>Writes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Synced</td>
+<td>Verified and up to date as of the last contact</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Saved locally, waiting</td>
+<td>Changes queued, service reachable</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Offline</td>
+<td>Service unreachable</td>
+<td>From the cached base</td>
+<td>Queued</td>
+</tr>
+<tr>
+<td>Needs attention</td>
+<td>Conflicts, orphaned work, rotation or owner-change confirmation</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Unverified history</td>
+<td>No trusted head yet (new device)</td>
+<td>After acknowledgement (section 9.3)</td>
+<td>After acknowledgement</td>
+</tr>
+<tr>
+<td>Verification failed</td>
+<td>Rollback, fork, bad signature, unknown signer, unknown owner key</td>
+<td><strong>No</strong> until the user overrides</td>
+<td><strong>No</strong></td>
+</tr>
+<tr>
+<td>Revoked</td>
+<td>Access ended (section 7)</td>
+<td>No</td>
+<td>No; queued work kept</td>
+</tr>
+<tr>
+<td>Unavailable</td>
+<td>Record withdrawn or deleted</td>
+<td>No</td>
+<td>No</td>
+</tr>
+</tbody>
+</table>
+<p>&quot;Synced&quot; always carries the time of the last successful verified fetch, so a stale device does not look current.</p>
+<h2 id="9-history-and-freshness">9. History and freshness</h2>
+<h3 id="91-what-a-client-remembers">9.1 What a client remembers</h3>
+<p>For every object it has accepted, the client stores the highest chain head <code>{seq, hash}</code>. Heads only increase. The
+existing rule is kept: the heads survive deleting a vault, and an override (accepting an older or divergent copy) must be
+explicit and makes that copy the new reference.</p>
+<h3 id="92-verdicts-on-every-fetch">9.2 Verdicts on every fetch</h3>
+<p><code>new</code> (no head yet), <code>same</code>, <code>extends</code>, <code>rollback</code> (shorter or older than the head), <code>fork</code> (a different chain at a
+seq already accepted), and for hosted use <code>unverified</code> (no head and no anchor). <code>rollback</code>, <code>fork</code>, a signature or authority
+failure, and an unknown owner key are all <strong>Verification failed</strong> (section 8). The existing <code>Extends</code> check on the chain
+provides <code>rollback</code> and <code>fork</code>.</p>
+<h3 id="93-a-new-or-restored-device">9.3 A new or restored device</h3>
+<p>A device with no head cannot tell a fresh history from a replayed one. It therefore:</p>
+<ol>
+<li>Fetches, verifies the signatures and authority as usual, and shows a <strong>summary</strong> of what it found: the number of events,
+the time and signer name of the latest one, and the <strong>head code</strong> (below).</li>
+<li>Marks the record <code>Unverified history</code> until the user <strong>acknowledges</strong> (D-21). The acknowledgement is stored
+with the head as <code>acknowledged-unverified</code>, so any later rollback below it is detected.</li>
+<li>A <strong>head code</strong> is the sequence number and the first 12 hex characters of the head hash. The user may compare it with
+another of their devices or with the owner or a collaborator through a different channel. A mismatch at the same
+sequence number is a fork. This is optional and manual and is the cheapest equivocation check there is.</li>
+</ol>
+<p>A device whose local state was restored from an older backup holds older heads. That is safe in one direction (the
+service is ahead, so the verdict is <code>extends</code>) and weaker in the other (it would accept a rollback to a state at or above
+its old heads). The interface shows when the heads were last updated.</p>
+<h3 id="94-anchors-d-6">9.4 Anchors (D-6)</h3>
+<table class="wds-table">
+<thead>
+<tr>
+<th></th>
+<th>Detects</th>
+<th>Misses</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Local heads only (the first release, D-6)</strong></td>
+<td>Rollback of any record to any client that has seen newer state, including an operator restoring an old backup once any active user returns (HT-40); modification; replay of old versions</td>
+<td>First use on a device; a service that serves different valid histories to disjoint devices (equivocation, HT-3)</td>
+</tr>
+<tr>
+<td>Independent witness</td>
+<td>Also equivocation and rollback for new devices, if the witness is independent of the service operator</td>
+<td>Needs a second party to run it; if it is run by the same people it adds little; it must itself be available</td>
+</tr>
+<tr>
+<td>Public transparency log</td>
+<td>As the witness, with public audit</td>
+<td>Heavy; exposes object identifiers; not justified for one organisation</td>
+</tr>
+</tbody>
+</table>
+<p>Design hook, not built in the first release: clients may submit <strong>head attestations</strong> <code>{vault_id, object_id, seq, head}</code>
+signed by the writer's key to a configured witness endpoint, and may ask it for the latest attestation of an object before
+accepting a served head. The witness stores only these tuples and signatures, learns nothing about content, and a
+mismatch is a <code>fork</code> or <code>rollback</code>. If the witness cannot be reached the status is <code>unverified</code>, not <code>verified</code>, and the
+policy for acting on that is the same as for a new device. The hook changes no format.</p>
+<h3 id="95-what-is-not-claimed">9.5 What is not claimed</h3>
+<p>Freshness is <strong>not proven</strong> by any server timestamp, and a colluding service can serve different histories to disjoint
+devices. A new device's first view is taken on trust plus acknowledgement. These are stated in the user guide and the
+threat model (HT-3).</p>
+<h2 id="10-growth-and-checkpoints">10. Growth and checkpoints</h2>
+<p>Item events do not form a chain inside one object: an item holds only its latest event and the service keeps the earlier
+ones as versions, so <strong>item objects do not grow</strong> and need no compaction (item-objects.md section 4). What still grows is
+the compartment header's owner policy chain and the root's owner chain, both written only by owner policy operations.</p>
+<ul>
+<li>The <strong>owner</strong> can append a <strong>checkpoint</strong> to the header's policy chain and later drop the events before it
+(format.md 14.2, header and root only). A checkpoint is owner-signed and binds the covered head, the policy generation
+and a hash of the slot set.</li>
+<li>Compaction is owner-only, online-only, and triggered by a chain length or size cap (hosted-api.md section 5).</li>
+<li>A client whose stored head lies <strong>before</strong> a checkpoint cannot prove that its old head is an ancestor of the retained
+chain. It still checks the owner signature, the epoch, the generation, and that the sequence number has not decreased.
+This narrows the fork check for the compacted region only.</li>
+<li>Item history lives in service versions. The owner's prune is bounded by the latest-version rule and the 30 day
+retention floor (item-objects.md section 8).</li>
+</ul>
+<h2 id="11-limits">11. Limits</h2>
+<p>Numbers come from D-10 in TASK-051. The design needs: a maximum chain length or size before compaction; a maximum
+number of queued operations and bytes per device; the idempotency window; the history retention; the maximum operations
+per write; and the backoff ceiling (5 min above).</p>
+<h2 id="12-format-additions">12. Format additions</h2>
+<p><a href="/docs/format/#15-per-item-objects-normative-phase-3-design">Format.md section 15</a>: the item event (with <code>op_ids</code>, <code>base_seq</code>
+and kinds <code>put</code>, <code>tombstone</code> and <code>rekey</code>), the header's ladder and cutover lists, and the verification and service checks.
+<a href="/docs/format/#14-synchronisation-additions-draft-design-phase-3">Section 14</a> still defines the <code>private_checkpoint</code> event for
+the header and root. The pending-queue sealing in 3.2 is local and not a wire format.</p>
+<h2 id="13-scenario-review">13. Scenario review</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Scenario</th>
+<th>Expected</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S-1</td>
+<td>Two devices edit different items of one compartment offline, then flush</td>
+<td>Both flush with no 409 (item-objects.md PI-1)</td>
+</tr>
+<tr>
+<td>S-2</td>
+<td>Both edit the same item (the same field)</td>
+<td>The second gets 409, rebases and writes the next version; the first author is told &quot;changed by&quot; and the replaced value is recoverable (PI-2)</td>
+</tr>
+<tr>
+<td>S-3</td>
+<td>One edits an item, the other removes it</td>
+<td>The later write wins: a tombstone, or a restore with the edit; the other author is told (PI-4, PI-37)</td>
+</tr>
+<tr>
+<td>S-4</td>
+<td>Both add an item with the same name</td>
+<td>Both are stored; the client warns about the duplicate name (PI-14)</td>
+</tr>
+<tr>
+<td>S-5</td>
+<td>The service accepts a write; the client crashes before recording success</td>
+<td>The stored prepared request is resent byte for byte; the original success returns; no second event; the queue is cleared (PI-19)</td>
+</tr>
+<tr>
+<td>S-6</td>
+<td>As S-5 after the idempotency window</td>
+<td>409; the client walks versions back to its <code>base_seq</code>, finds its <code>op_id</code>s and treats them as applied; if a version is pruned it keeps the work and does not guess (PI-7, PI-20)</td>
+</tr>
+<tr>
+<td>S-7</td>
+<td>A collaborator is removed while offline with queued edits</td>
+<td>403 or 404; operations orphaned, not sent, exportable; user informed</td>
+</tr>
+<tr>
+<td>S-8</td>
+<td>The DEK is rotated and the key retained, while a device is offline</td>
+<td>Re-unwrap from the new slot, replay at the new generation, flush; the queue still opens (PI-24)</td>
+</tr>
+<tr>
+<td>S-9</td>
+<td>The owner key epoch moves while a collaborator is offline</td>
+<td>Owner events held back until confirmed; the collaborator's writes continue</td>
+</tr>
+<tr>
+<td>S-10</td>
+<td>The service serves an older version to a device with a newer head</td>
+<td>Verification failed (rollback); nothing is overwritten; operations kept</td>
+</tr>
+<tr>
+<td>S-11</td>
+<td>Two valid but different histories for one record</td>
+<td>Verification failed (fork); override is explicit</td>
+</tr>
+<tr>
+<td>S-12</td>
+<td>A new device opens a record</td>
+<td>Unverified history; summary and head code shown; acknowledgement stored as a head</td>
+</tr>
+<tr>
+<td>S-13</td>
+<td>An operator restores an older service backup</td>
+<td>Devices with newer heads report rollback at first contact; new devices cannot tell</td>
+</tr>
+<tr>
+<td>S-14</td>
+<td>Browser storage is evicted with queued edits</td>
+<td>Edits lost on that device; mitigated by the unsynced counter, persistence request and export; residual risk stated</td>
+</tr>
+<tr>
+<td>S-15</td>
+<td>The user signs out with unsynced work</td>
+<td>Choice of sync, export or keep; discard needs confirmation naming the count</td>
+</tr>
+<tr>
+<td>S-16</td>
+<td>The service is down for days</td>
+<td>Reads from cache; edits queue until the cap; then edits are refused with a message</td>
+</tr>
+<tr>
+<td>S-17</td>
+<td>Many clients retry after an outage</td>
+<td>Exponential backoff with jitter; <code>Retry-After</code> honoured</td>
+</tr>
+<tr>
+<td>S-18</td>
+<td>Two tabs flush the same item</td>
+<td>One flusher by lock; idempotency covers any duplicate</td>
+</tr>
+<tr>
+<td>S-19</td>
+<td>A queued operation's ciphertext was altered locally</td>
+<td>Authentication fails; operation flagged, not applied</td>
+</tr>
+<tr>
+<td>S-20</td>
+<td>A device stays offline across a header or root checkpoint, or across a rotation</td>
+<td>The head is before the checkpoint: owner signature, epoch, generation and sequence checks pass and the narrowed fork check is documented. After a rotation, the item's intermediate events are proved as ancestors of the cutover entry (PI-29)</td>
+</tr>
+<tr>
+<td>S-21</td>
+<td>A write is rejected with 422</td>
+<td>No retry loop; operations kept; error shown</td>
+</tr>
+<tr>
+<td>S-22</td>
+<td>An owner tries to enrol a key while offline</td>
+<td>Refused: policy changes need a connection</td>
+</tr>
+</tbody>
+</table>
+<h2 id="14-decisions">14. Decisions</h2>
+<p>Approved 2026-12-17:</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Decision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D-6</td>
+<td>The first release uses local heads only. The witness hook (9.4) is designed but not built, and <code>unverified</code> is shown honestly.</td>
+</tr>
+<tr>
+<td>D-21</td>
+<td>On a new device a one-time acknowledgement of an unverified history is enough; comparing a head code is optional.</td>
+</tr>
+<tr>
+<td>D-22</td>
+<td>Conflict copies are written into the shared record, so the work is stored with the data. <strong>Superseded for items on 2026-12-18 by D-25</strong> (<a href="/docs/item-objects/#13-decisions">item-objects.md</a>): a stale write is rebased and written as the next version, with the replaced value kept in history and flagged.</td>
+</tr>
+</tbody>
+</table>
+<p>Approved 2026-12-18: D-24 to D-30, defined in <a href="/docs/item-objects/#13-decisions">item-objects.md section 13</a>.</p>
+<h2 id="15-out-of-scope-for-the-first-release">15. Out of scope for the first release</h2>
+<p>Merging at a finer grain than a field (text diffs inside a value); real-time collaboration; a witness service;
+reclaiming old tombstones; open compartments as items (they remain whole-root, so an owner editing from two devices
+still collides on the root); offline policy changes; background sync while locked.</p>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

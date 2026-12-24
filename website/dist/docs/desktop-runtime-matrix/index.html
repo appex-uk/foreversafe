@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Desktop runtime matrix — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        
+        <h1 id="desktop-runtime-matrix">Desktop runtime matrix</h1>
+<p>This matrix records actual runtime evidence, not cross-compiled claims.</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Platform</th>
+<th>Runtime evidence</th>
+<th>Launch</th>
+<th>WebView/Wasm</th>
+<th>Local storage</th>
+<th>File save/import</th>
+<th>Offline</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>macOS 26.7.3 arm64</td>
+<td>macOS 26.7.3 (Darwin 25.6.0), Wails v2.17.2, built on this host</td>
+<td>Tested</td>
+<td>Tested</td>
+<td>Unit/bundle tests; no independent human UI run recorded</td>
+<td>Unit-tested save permissions; native dialog/import UI not human-tested</td>
+<td>Browser bundle tests; native network-offline UI not human-tested</td>
+</tr>
+<tr>
+<td>Windows amd64</td>
+<td>Not runtime-tested</td>
+<td>Not claimed</td>
+<td>Not claimed</td>
+<td>TASK-014 storage gate required</td>
+<td>Not claimed</td>
+<td>Not claimed</td>
+</tr>
+<tr>
+<td>Linux amd64/arm64</td>
+<td>Not runtime-tested</td>
+<td>Not claimed</td>
+<td>Not claimed</td>
+<td>Not claimed</td>
+<td>Not claimed</td>
+<td>Not claimed</td>
+</tr>
+</tbody>
+</table>
+<h2 id="macos-evidence">macOS evidence</h2>
+<p>Observed on Darwin 25.6.0 / macOS 26.7.3 / arm64:</p>
+<ul>
+<li><code>make desktop</code> built <code>desktop/build/bin/ForeverSafe.app/Contents/MacOS/foreversafe</code> with Wails v2.17.2.</li>
+<li>The app binary remained running after launch.</li>
+<li><code>go test -count=1 ./test/browser -run 'Test(FullScenarioThroughTheUI|App|VendoredWDSManifest)'</code> passed.</li>
+<li>Desktop tests cover the pinned bundle, valid Wasm bytes, identical desktop/web Wasm hashes and private file writes.</li>
+<li>Browser e2e coverage tests vault creation, storage, backup and recovery while no external service was used.</li>
+</ul>
+<h2 id="unsupported-or-unverified-combinations">Unsupported or unverified combinations</h2>
+<p>Windows storage behavior remains blocked at runtime because this host cannot execute Windows binaries. TASK-014,
+not this task, owns the Windows lock implementation and Windows runner acceptance. Linux desktop and Intel macOS
+runtime behavior are not claimed. Native file-dialog UI and IndexedDB behavior require a human/automation run on the
+target platform before publication.</p>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

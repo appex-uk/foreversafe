@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Enrolment and recovery — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        <p><span class="wds-badge wds-badge--warning">Draft design</span> This document is a design reference, not a production guarantee.</p>
+        <h1 id="hosted-enrolment-key-loss-and-recovery-draft-design">Hosted enrolment, key loss and recovery: draft design</h1>
+<p><strong>Status: a design for TASK-049, approved 2026-12-17 (section 13). Nothing here is implemented.</strong> It builds on <a href="/docs/authorization/">authorization.md</a>, <a href="/docs/format/#12-hosted-storage-and-synchronisation-draft-design-phase-3">format.md section 12</a>
+and <a href="/docs/threat-model/#7-phase-3-hosted-deployment-threat-model">threat-model.md section 7</a>.</p>
+<p>Decisions already taken: the vault owner owns the vault and administers sharing (D-1); keys are per compartment and users
+move or share key files themselves, with no device registry (D-3); every key has a required name shown in audit history
+(D-3); the organisation is responsible for the owner key and there is no administrator recovery (D-5); private-key files
+and passphrases never reach the service.</p>
+<h2 id="1-the-problem-in-one-table">1. The problem in one table</h2>
+<p>The service cannot be the root of trust for keys, because it is the party that would profit from substituting one.
+These are the places where a key or an identity is accepted on someone's word:</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Point</th>
+<th>Who accepts</th>
+<th>What an attacker wants</th>
+<th>Control in this design</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A collaborator's public key reaches the owner</td>
+<td>Owner</td>
+<td>Their own key wrapped in a slot</td>
+<td>Owner re-enters a check code received through a different channel (4.1, step 4)</td>
+</tr>
+<tr>
+<td>The owner's key reaches a collaborator</td>
+<td>Collaborator</td>
+<td>A fake owner who can sign policy</td>
+<td>Collaborator re-enters a check code for the owner's fingerprint (4.1, step 8)</td>
+</tr>
+<tr>
+<td>An owner key changes after recovery</td>
+<td>Collaborators</td>
+<td>Old or stolen owner key stays trusted</td>
+<td>Epochs, confirmation, and rejection of old-epoch events (8.3)</td>
+</tr>
+<tr>
+<td>A name is attached to a key</td>
+<td>Anyone reading audit history</td>
+<td>Blame or hide behind a name</td>
+<td>Owner-chosen, owner-signed, immutable, shown with a fingerprint suffix (5)</td>
+</tr>
+<tr>
+<td>A recovery request arrives</td>
+<td>Contact</td>
+<td>Shares for an attacker's key</td>
+<td>Unchanged out-of-band check (T-10); not relayed through the service (9)</td>
+</tr>
+</tbody>
+</table>
+<p>No technology replaces checking that the person is who they say they are. This design makes the check unavoidable
+and puts its result in signed data; it does not make a careless check safe.</p>
+<h2 id="2-fingerprints-a-person-compares">2. Fingerprints a person compares</h2>
+<p>Two fingerprints exist already, and a third is used in events. People compare only the first two.</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Name</th>
+<th>Definition</th>
+<th>Where shown</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Key fingerprint</td>
+<td>SHA-256 of <code>enc(kem_public, sig_public)</code>, all 256 bits, shown as 8 groups of 8 hex characters</td>
+<td>Printed by key generation (<code>generateCompartmentKey</code>); recomputed by the owner from the request's public keys</td>
+</tr>
+<tr>
+<td>Owner fingerprint</td>
+<td>SHA-256 of <code>enc(&quot;foreversafe/v2/owner&quot;, owner_sig_public)</code>, all 256 bits, same display</td>
+<td>Shown to the owner at creation and in every access bundle</td>
+</tr>
+<tr>
+<td>Slot and event fingerprint</td>
+<td>16 bytes, bound to the vault and compartment (<code>CompartmentFingerprint</code>) or the first 16 bytes of the owner fingerprint</td>
+<td>Inside files; shown only as the 8-hex suffix next to a key name (5)</td>
+</tr>
+</tbody>
+</table>
+<p>A <strong>check code</strong> is the last 12 hex characters of a fingerprint. The person who owns the key reads it out through a
+channel that differs from the one that carried the file.</p>
+<h2 id="3-principles">3. Principles</h2>
+<ol>
+<li>The receiver always <strong>recomputes</strong> a fingerprint from the key material it holds. It never displays one the sender
+supplied.</li>
+<li>A check code is <strong>typed in</strong>, not clicked through. A mismatch refuses the step.</li>
+<li>Requests and bundles are signed so that damage in transit is detected, but the signature only proves the sender
+holds the key in the message. Authenticity of that key comes from the check code.</li>
+<li>The service may carry these messages and sees nothing it can act on. Manual exchange of files or text always
+works. In the first release exchange is manual only (D-20).</li>
+</ol>
+<h2 id="4-enrolling-a-collaborator">4. Enrolling a collaborator</h2>
+<p>The relationship (the service-side permission) and the key (the cryptographic access) are separate owner actions that the
+UI presents as one flow and warns are independent (authorization.md 6).</p>
+<h3 id="41-steps">4.1 Steps</h3>
+<ol>
+<li><strong>Collaborator generates a key.</strong> The client creates a compartment key file protected by a passphrase and shows
+its key fingerprint. It exports an <strong>enrolment request</strong> (section 12): the two public keys, a proposed key name, a time,
+and a signature by the signing key. The signature proves the collaborator holds the signing private key and stops
+someone enrolling a public key they cannot use.</li>
+<li><strong>Collaborator sends the request</strong> to the owner by any channel.</li>
+<li><strong>Collaborator sends a check code</strong> (last 12 hex characters of the key fingerprint) through a different channel.</li>
+<li><strong>Owner imports the request.</strong> The client parses it strictly, verifies the signature, recomputes the key fingerprint
+from the public keys in the request and shows the proposed name, the fingerprint in groups, and the active keys of
+the chosen compartment. The owner must <strong>type the check code</strong>; a mismatch refuses the enrolment (E-2). The owner confirms
+that the code arrived through a different channel from the request; the client cannot check this (E-3).</li>
+<li><strong>Owner chooses the name</strong> (rules in 5) and confirms. The client unwraps the DEK, adds the slot, appends the owner-signed
+<code>private_recipient_enrolled</code> event, re-signs the policy statement with the new key and name, and commits the record
+with a version check (format.md 12.4, 12.6).</li>
+<li><strong>Owner adds the relationship</strong> for the collaborator's account, found by exact email or handle, with step-up
+(authorization.md 3.5, 4.2). The UI states that nothing verifies that this account holds that key.</li>
+<li><strong>Owner exports an access bundle</strong> (section 12): vault id, compartment id, slot index, policy generation, the owner's
+signing keys by epoch, and a signature by the current owner key. The owner reads the owner check code through a
+different channel.</li>
+<li><strong>Collaborator imports the bundle.</strong> The client recomputes the owner fingerprint, requires the <strong>owner check code
+to be typed</strong>, verifies the signature, and only then <strong>pins</strong> the owner key history, vault id and compartment. It opens
+the compartment through its own slot and runs the verification of format.md 12.5, which now has a trusted owner key.</li>
+</ol>
+<h3 id="42-what-each-step-prevents">4.2 What each step prevents</h3>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Step</th>
+<th>Prevents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Signature on the request (1)</td>
+<td>A public key enrolled by someone who cannot use it</td>
+</tr>
+<tr>
+<td>Check code on the request (4)</td>
+<td>The service, a relay or a spoofed message replacing the key (HT-2, T-11)</td>
+</tr>
+<tr>
+<td>Owner-signed enrolment event and statement (5)</td>
+<td>A slot added by anyone but the owner (format.md C-1)</td>
+</tr>
+<tr>
+<td>Check code on the bundle (8)</td>
+<td>A fake owner key supplied through the same channel as the bundle</td>
+</tr>
+<tr>
+<td>Signature on the bundle (8)</td>
+<td>Altered vault id, compartment id or slot index once the owner key is confirmed</td>
+</tr>
+</tbody>
+</table>
+<h3 id="43-what-the-service-learns">4.3 What the service learns</h3>
+<p>The relationship and the new record version. It sees no request, no bundle, no check code and no name.</p>
+<h3 id="44-reusing-one-key-file">4.4 Reusing one key file</h3>
+<p>A key file can be enrolled in several compartments or vaults. The public keys inside each slot are plaintext, so the
+service and every collaborator in those places can see that the same key holder is in all of them. One key file per
+compartment is recommended; the UI says so (HT-32).</p>
+<h3 id="45-collaborator-on-a-new-device">4.5 Collaborator on a new device</h3>
+<p>The collaborator needs the key file (copied by them, D-3) and the owner's check code again. They can export their pinned
+bundle from the first device and import it on the second, where the check code is still typed in. Without a pin the
+client shows the record as unverified and writes nothing (format.md 12.5).</p>
+<h2 id="5-key-names">5. Key names</h2>
+<ul>
+<li>Required. 1 to 64 characters from letters, digits, space and <code>. _ -</code>, normalised to Unicode NFC, trimmed, with no
+control characters.</li>
+<li>Unique, ignoring case, among all keys of the compartment, <strong>active and retired</strong>. <code>owner</code> is reserved.</li>
+<li>Chosen or edited by the owner at enrolment, from the collaborator's proposal. Signed by the owner in the policy
+statement and unreadable without the DEK.</li>
+<li><strong>Immutable.</strong> A wrong name means retiring the key and enrolling again. History is therefore never rewritten.</li>
+<li>Always displayed with the first 8 hex characters of the slot fingerprint, for example <code>alice-laptop (3fa9c1d2)</code>, so
+look-alike names are distinguishable.</li>
+<li>Guidance in the UI: person and device, such as <code>alice-laptop</code>. A shared key should say so in its name, such as
+<code>finance-team-shared</code>, because that makes the audit history honest.</li>
+</ul>
+<h2 id="6-adding-losing-and-removing-keys">6. Adding, losing and removing keys</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Situation</th>
+<th>Procedure</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Same person, new device or second key</td>
+<td>Repeat 4.1 for a new key</td>
+<td>Separate slot, separate name</td>
+</tr>
+<tr>
+<td>Key file lost or passphrase forgotten</td>
+<td>New key and request as in 4.1; the owner retires the old key</td>
+<td>Retirement rotates the DEK automatically (Phase 2). The lost key's name stays reserved</td>
+</tr>
+<tr>
+<td>Key file stolen</td>
+<td>Same, and the owner treats old copies as exposed</td>
+<td>The stolen key can read what it already could (HT-29)</td>
+</tr>
+<tr>
+<td>Person leaves</td>
+<td>The owner removes the relationship (authorization.md C4); the compartment is <code>rotation_pending</code>; the owner retires the keys that person held, chosen by name</td>
+<td>If the owner cannot tell which keys, retiring every collaborator key and re-enrolling those still needed is available</td>
+</tr>
+<tr>
+<td>Shared key file, one holder must go</td>
+<td>Retire the shared key and enrol new keys for those who remain</td>
+<td>No individual revocation exists (D-3)</td>
+</tr>
+<tr>
+<td>Collaborator forgets which key is theirs</td>
+<td>The 8-hex suffix and the key fingerprint printed at generation</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>Retiring a key never rewrites older events; they still resolve to the name (format.md 12.4). The old key keeps whatever
+it already copied (HT-20).</p>
+<h2 id="7-account-and-key-independence">7. Account and key independence</h2>
+<ul>
+<li>An account reset or takeover gives no key (HG-6). The effect on enrolment is that an attacker could ask the owner to
+enrol the attacker's key; the check code in 4.1 step 4 is the control.</li>
+<li>A key without a relationship can sign valid events but the service refuses the write (authorization.md 4.1).</li>
+<li>Offboarding an account does not retire any key; the owner is told and does it (authorization.md 3.6).</li>
+</ul>
+<h2 id="8-owner-key-loss-replacement-and-compromise">8. Owner key loss, replacement and compromise</h2>
+<h3 id="81-cases">8.1 Cases</h3>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Case</th>
+<th>Outcome</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Owner key lost, recovery circle configured</td>
+<td>Recoverable through <code>k</code> contacts (8.2)</td>
+</tr>
+<tr>
+<td>Owner key lost, no recovery circle</td>
+<td>The owner's access, open compartments, contacts and the ability to manage sharing are lost permanently. Private records stay readable and writable by their collaborators, who can export them; nobody can enrol or retire keys (E-13)</td>
+</tr>
+<tr>
+<td>Owner key and passphrase stolen</td>
+<td>Full rotation (8.4)</td>
+</tr>
+<tr>
+<td>Owner account lost or compromised, key safe</td>
+<td>An administrator resets the account. A reset never touches keys, so the vault is unchanged (authorization.md 3.7)</td>
+</tr>
+<tr>
+<td>Service data lost</td>
+<td>Recoverable only from client-held exports (HT-4); owners are told to keep periodic exports</td>
+</tr>
+</tbody>
+</table>
+<h3 id="82-recovery-in-the-hosted-setting">8.2 Recovery in the hosted setting</h3>
+<ol>
+<li>The owner (the <em>recoverer</em>) gets the root object through their owner account, or from an offline export.</li>
+<li>The recoverer creates a recovery request as today and sends it, with a <strong>recovery package</strong> (the root without records,
+which holds the wrapped shares and the owner chain), to each contact out of band (D-11). Contacts need no
+service account.</li>
+<li>Contacts check the request fingerprint through another channel before releasing a share (T-10, unchanged) and refuse a
+package whose chain does not verify.</li>
+<li>With <code>k</code> shares the recoverer recovers <code>S</code>, creates new owner keys and commits the root with an <code>owner_replaced</code> event
+(format 13.3) under a version check. <code>S</code> is unchanged, so every record's owner wrap stays valid and no record is
+rewritten.</li>
+<li>The owner key <strong>epoch</strong> rises by one (8.3). The service holds the replacement for a cancellable delay, 24 hours by
+default, and the owner and collaborators are notified; only a signature from the current owner key can cancel it
+(<a href="/docs/hosted-api/#85-owner-key-replacement-d-23">hosted-api.md 8.5</a>, D-23). A recovery after losing the old key therefore
+takes effect after the delay.</li>
+<li>The recoverer exports a new <strong>access bundle</strong> for every collaborator.</li>
+</ol>
+<h3 id="83-owner-key-epochs">8.3 Owner key epochs</h3>
+<p>Every owner key has an epoch: 0 at creation, +1 on each replacement. This closes the gap that a replaced owner key stays
+valid for ever (format.md C-3, C-7).</p>
+<ul>
+<li>Owner-signed events and the policy statement carry the signer's <code>owner_epoch</code> inside the signed bytes (format 13.3).</li>
+<li>The service and clients reject a new owner-signed event whose epoch is lower than the vault's current epoch, so a stolen
+old key stops working for new writes as soon as the epoch moves. A later event may not have a lower epoch than an
+earlier one in the same chain.</li>
+<li>A collaborator's pin holds the owner keys by epoch. A bundle for a higher epoch is accepted only after the new
+owner check code is typed in. Until then the client shows a warning, holds back the new owner-signed events, and lets
+the collaborator keep writing under their own key.</li>
+<li>The bundle lists all owner signing keys by epoch, signed by the current key. A collaborator confirms the current
+fingerprint and so trusts that history, which is enough to verify older events and statements. It means a new collaborator
+does not need to meet earlier owners.</li>
+<li>Statements signed in an earlier epoch remain valid for exactly the slot set they describe. Any later change is signed under
+the current epoch.</li>
+</ul>
+<h3 id="84-full-rotation-after-a-compromise">8.4 Full rotation after a compromise</h3>
+<p>When the old owner key and passphrase may be in an attacker's hands, replacing the owner key is not enough: the
+attacker can derive the vault secret and so the owner wrap of every DEK. The owner performs, as one multi-object commit
+(format.md 12.6): a new vault secret <code>S</code>, new owner keys and epoch +1, a re-split of recovery shares, a new DEK for every
+private record resealed and rewrapped to the remaining keys, and new access bundles. This needs an owner operation that
+rotates a DEK without retiring a key, which Phase 2 does not have (TASK-056). Old copies and anything already read stay
+exposed (T-5, T-8).</p>
+<h2 id="9-recovery-contacts">9. Recovery contacts</h2>
+<p>Unchanged from the local product: contact keys are exchanged and verified out of band (T-11), and recovery requests are
+unauthenticated until an authenticated exchange is designed, so contacts verify the request fingerprint (T-10). In the
+hosted setting recovery requests and shares are <strong>not</strong> relayed through the service (D-11): a relay would add a
+phishing and denial-of-service surface without removing the out-of-band check. Contacts do not need accounts.</p>
+<h2 id="10-irrecoverable-and-hard-to-recover-loss">10. Irrecoverable and hard-to-recover loss</h2>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Loss</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Owner key lost and fewer than <code>k</code> contacts, or no circle</td>
+<td>Owner access, open compartments, contacts and sharing administration gone (8.1)</td>
+</tr>
+<tr>
+<td>Every key for one private compartment lost and the owner gone</td>
+<td>That compartment is gone</td>
+</tr>
+<tr>
+<td>Collaborator key lost</td>
+<td>Not a data loss: the owner re-enrols (section 6)</td>
+</tr>
+<tr>
+<td>Passphrase forgotten</td>
+<td>Equivalent to losing the key file</td>
+</tr>
+<tr>
+<td>Service data lost with no client export</td>
+<td>Data gone for everyone who has no copy</td>
+</tr>
+<tr>
+<td>An owner leaves holding the only owner key</td>
+<td>The organisation's risk, by decision (D-5). The administrator acknowledges each orphaned vault at deprovisioning (authorization.md 3.6)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-owner-risk-acknowledgement-at-vault-creation-ig-11">11. Owner-risk acknowledgement at vault creation (IG-11)</h2>
+<p>Shown every time a hosted vault is created, and again if the recovery circle is removed. The owner must tick each
+statement; nothing is pre-ticked.</p>
+<ol>
+<li>&quot;I have saved my owner key file and passphrase in at least two separate safe places.&quot;</li>
+<li>&quot;I understand that neither this service nor its administrators can recover this vault if I lose them.&quot;</li>
+<li><em>Shown only when no recovery contacts are configured:</em> &quot;I understand that without recovery contacts, losing my key file
+or passphrase permanently loses my access, my open compartments and my ability to manage sharing.&quot;</li>
+<li>&quot;I understand that my organisation, not the service, is responsible for the processes around this key.&quot;</li>
+</ol>
+<p>Completing it appends an owner <code>risk_acknowledged</code> event with the text version and whether recovery is configured
+(format 13.4). The wording is versioned so a change can be re-presented. TASK-065 builds it.</p>
+<h2 id="12-messages-and-format-changes">12. Messages and format changes</h2>
+<p>The encodings are in <a href="/docs/format/#13-enrolment-messages-and-owner-epochs-draft-design-phase-3">format.md section 13</a>: the enrolment request, the access bundle,
+the <code>owner_epoch</code> field and the new <code>risk_acknowledged</code> and <code>owner_replaced</code> details. They are part of format
+version 3 (D-13) and are implemented by TASK-067.</p>
+<h2 id="13-decisions">13. Decisions</h2>
+<p>Approved 2026-12-17:</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Decision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D-4</td>
+<td>Key authenticity is established by out-of-band check codes typed in by both sides (4.1). A directory or transparency log can be added later without changing the slot format.</td>
+</tr>
+<tr>
+<td>D-11</td>
+<td>Recovery requests and shares are kept out of band and not relayed through the service (section 9).</td>
+</tr>
+<tr>
+<td>D-20</td>
+<td>Enrolment requests and access bundles travel as files or text only in the first release; a service inbox is a later convenience.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="14-walk-through-cases">14. Walk-through cases</h2>
+<p>Expected results. TASK-055, TASK-056 and TASK-067 turn them into tests.</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Case</th>
+<th>Expected</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E-1</td>
+<td>First collaborator, full ceremony</td>
+<td>Slot, event and statement created; relationship added; collaborator pins the owner and opens the compartment</td>
+</tr>
+<tr>
+<td>E-2</td>
+<td>The request's public keys are replaced in transit</td>
+<td>The recomputed fingerprint differs from the code the collaborator sent; enrolment refused</td>
+</tr>
+<tr>
+<td>E-3</td>
+<td>The request and the check code both come from an attacker over the same channel</td>
+<td>Accepted. The client cannot detect it. Residual risk (HT-9) stated in the UI and documentation</td>
+</tr>
+<tr>
+<td>E-4</td>
+<td>The request signature does not verify, or the request has unknown fields</td>
+<td>Rejected</td>
+</tr>
+<tr>
+<td>E-5</td>
+<td>A name that is <code>owner</code>, empty, too long, or equal to an existing or retired name ignoring case</td>
+<td>Rejected</td>
+</tr>
+<tr>
+<td>E-6</td>
+<td>A second key for the same person</td>
+<td>Separate slot and name; both active</td>
+</tr>
+<tr>
+<td>E-7</td>
+<td>A lost key is replaced</td>
+<td>Old key retired, DEK rotated; the old key cannot open the new record; the old name stays reserved</td>
+</tr>
+<tr>
+<td>E-8</td>
+<td>A leaver's relationship is removed</td>
+<td>Service denies at once; compartment <code>rotation_pending</code>; owner retires named keys; flag clears on commit</td>
+</tr>
+<tr>
+<td>E-9</td>
+<td>A bundle's compartment id or slot index is altered</td>
+<td>Bundle signature fails</td>
+</tr>
+<tr>
+<td>E-10</td>
+<td>The relay swaps the owner key and re-signs the bundle with it</td>
+<td>The recomputed owner fingerprint differs from the owner's check code; refused</td>
+</tr>
+<tr>
+<td>E-11</td>
+<td>A collaborator opens the compartment on a new device with no pin</td>
+<td>Shown as unverified; no write until the owner check code is entered</td>
+</tr>
+<tr>
+<td>E-12</td>
+<td>Owner key lost, recovery succeeds</td>
+<td>Epoch +1; the old key's new events are rejected by the service and by confirmed clients; earlier statements still verify; collaborators confirm the new key</td>
+</tr>
+<tr>
+<td>E-13</td>
+<td>Owner key lost, no circle</td>
+<td>Owner access gone; collaborators still read, write and export their records; nobody can change slots</td>
+</tr>
+<tr>
+<td>E-14</td>
+<td>Owner key and passphrase stolen</td>
+<td>Full rotation (8.4) replaces <code>S</code>, the owner keys, shares and every DEK; the old key's later events are rejected</td>
+</tr>
+<tr>
+<td>E-15</td>
+<td>A recovery request is spoofed</td>
+<td>Contacts refuse after the out-of-band fingerprint check, as today</td>
+</tr>
+<tr>
+<td>E-16</td>
+<td>A collaborator never confirms the new owner epoch</td>
+<td>Warning shown; new owner-signed events held back; their own writes continue</td>
+</tr>
+<tr>
+<td>E-17</td>
+<td>A hosted vault is created with no recovery contacts</td>
+<td>The extra statement appears and all statements must be ticked; the event records <code>recovery_configured = false</code></td>
+</tr>
+<tr>
+<td>E-18</td>
+<td>One key file is enrolled in two compartments</td>
+<td>Works; the same public keys appear in both slots, as documented</td>
+</tr>
+<tr>
+<td>E-19</td>
+<td>The owner's account is reset</td>
+<td>No key is affected; the vault opens only with the owner's key and passphrase</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-out-of-scope-for-the-first-release">15. Out of scope for the first release</h2>
+<p>A service-side enrolment inbox; an organisation-signed key directory or transparency log; ownership transfer; read-only
+collaborators (TASK-066); proof of an account holder's possession of a key; automatic acceptance of an owner key change.</p>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

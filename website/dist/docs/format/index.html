@@ -1,0 +1,1532 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>File format — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        
+        <h1 id="foreversafe-file-formats-version-1">ForeverSafe file formats, version 1</h1>
+<p>Normative for <code>.fsv</code> vault files, key files and recovery messages. Keywords MUST, SHOULD and MAY follow RFC 2119.
+Design decisions are in spec.md (not published on this site) (current phase) and the archived phase documents (not published on this site); adversaries and residual risks are in <a href="/docs/threat-model/">threat-model.md</a>.</p>
+<h2 id="1-fixed-cryptographic-suite">1. Fixed cryptographic suite</h2>
+<p>There is no algorithm negotiation. The <code>version</code> field selects the whole suite.</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Purpose</th>
+<th>Primitive</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Secret splitting</td>
+<td>Shamir over GF(2^8), 32-byte secret</td>
+<td><code>internal/shamir</code> (copied from <code>../shamir</code>)</td>
+</tr>
+<tr>
+<td>Share and owner wrapping</td>
+<td>HPKE (RFC 9180) base mode: KEM <code>MLKEM768</code>, KDF <code>HKDF-SHA256</code>, AEAD <code>ChaCha20-Poly1305</code></td>
+<td>stdlib <code>crypto/hpke</code></td>
+</tr>
+<tr>
+<td>Vault contents</td>
+<td>XChaCha20-Poly1305, 24-byte random nonce</td>
+<td><code>golang.org/x/crypto/chacha20poly1305</code></td>
+</tr>
+<tr>
+<td>Key file protection</td>
+<td>Argon2id then XChaCha20-Poly1305</td>
+<td><code>golang.org/x/crypto/argon2</code></td>
+</tr>
+<tr>
+<td>Key derivation from <code>S</code></td>
+<td>HKDF-SHA256</td>
+<td>stdlib <code>crypto/hkdf</code></td>
+</tr>
+<tr>
+<td>Audit signatures</td>
+<td>ML-DSA-65 (FIPS 204), context <code>foreversafe/v1/audit</code></td>
+<td>stdlib <code>crypto/mldsa</code></td>
+</tr>
+<tr>
+<td>Hashes and MAC</td>
+<td>SHA-256, HMAC-SHA256</td>
+<td>stdlib</td>
+</tr>
+<tr>
+<td>Randomness</td>
+<td><code>crypto/rand</code> only (injectable in tests)</td>
+<td>stdlib</td>
+</tr>
+</tbody>
+</table>
+<p>Verified on the target toolchain (go 1.27): <code>hpke.Seal</code>/<code>hpke.Open</code> with <code>MLKEM768</code>, <code>HKDFSHA256</code> and
+<code>ChaCha20Poly1305</code> round-trip and build for <code>GOOS=js GOARCH=wasm</code>. A single-shot HPKE seal of a 33-byte share
+produces 1137 bytes (1088-byte encapsulation, 33 bytes of data, 16-byte tag).</p>
+<p>Sizes: ML-KEM-768 public key 1184 B, encapsulation 1088 B, private seed 64 B. ML-DSA-65 public key 1952 B,
+signature 3309 B, private seed 32 B.</p>
+<h2 id="2-encoding-rules">2. Encoding rules</h2>
+<ul>
+<li>Files are UTF-8 JSON objects. Binary fields are base64url (RFC 4648 section 5) <strong>without padding</strong>.
+Readers MUST reject padding, whitespace inside values, non-canonical encodings and wrong lengths.</li>
+<li>Integers are JSON numbers within 0..2^53-1. Times are Unix seconds from the writer's clock (informational only).</li>
+<li>Readers MUST reject unknown fields, duplicate keys, a <code>format</code> mismatch and any <code>version</code> other than <code>1</code>.</li>
+<li>JSON is only a container. Nothing is signed or authenticated as JSON text. Every authenticated byte string is built
+with <code>enc(...)</code> below, so no JSON canonicalisation is needed and re-serialising a file is harmless.</li>
+<li><code>enc(f1, ..., fn)</code> = for each field, a 4-byte big-endian length followed by the bytes. Integers inside <code>enc</code> are
+fixed-width big-endian (<code>u8</code>, <code>u32</code>, <code>u64</code>, <code>i64</code>); strings are their UTF-8 bytes.</li>
+<li><strong>Byte order:</strong> every multi-byte integer, in <code>enc</code>, in the content length prefix (section 5) and anywhere else, is
+big-endian with an explicit width. Nothing is written in native byte order or by dumping structs. <code>i64</code> is
+two's-complement big-endian. Implementations on little-endian CPUs (x86, ARM, Wasm) must convert explicitly.</li>
+<li>Storage backends treat a vault as opaque bytes and MUST return exactly the bytes written. Writes are atomic
+(temp file and rename, or one IndexedDB transaction).</li>
+<li>Limits: vault file at most 64 MiB; content plaintext at most 32 MiB; recovery is either disabled (<code>k = n = 0</code>)
+or uses <code>2 &lt;= k &lt;= n &lt;= 16</code>.</li>
+</ul>
+<h2 id="3-key-hierarchy">3. Key hierarchy</h2>
+<pre><code>S (32 random bytes, the vault secret; never stored in clear)
+ |- K_content = HKDF-SHA256(secret=S, salt=vault_id, info=&quot;foreversafe/v1/content&quot;,     32)
+ |- K_audit   = HKDF-SHA256(secret=S, salt=vault_id, info=&quot;foreversafe/v1/audit-proof&quot;, 32)
+ |- owner wrap:   HPKE seal of S to the owner ML-KEM key     (daily use)
+ `- Shamir split: n shares of S, each HPKE-sealed to a contact (backup)
+</code></pre>
+<p><code>S</code> is generated from <code>crypto/rand</code>, used in memory, and zeroised on a best-effort basis. It is never written
+unencrypted anywhere and never sent over a network.</p>
+<h3 id="domain-separation-labels">Domain-separation labels</h3>
+<p>Every label is a distinct <code>info</code>/AAD prefix. Reusing one for another purpose is a bug.</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Label</th>
+<th>Used in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>foreversafe/v1/content</code></td>
+<td>HKDF info for <code>K_content</code>; content AEAD AAD</td>
+</tr>
+<tr>
+<td><code>foreversafe/v1/audit-proof</code></td>
+<td>HKDF info for <code>K_audit</code></td>
+</tr>
+<tr>
+<td><code>foreversafe/v1/owner-wrap</code></td>
+<td>HPKE info, owner wrap</td>
+</tr>
+<tr>
+<td><code>foreversafe/v1/share-wrap</code></td>
+<td>HPKE info, contact share wrap</td>
+</tr>
+<tr>
+<td><code>foreversafe/v1/share-return</code></td>
+<td>HPKE info, recovery response</td>
+</tr>
+<tr>
+<td><code>foreversafe/v1/audit-event</code></td>
+<td>start of the signed event message</td>
+</tr>
+<tr>
+<td><code>foreversafe/v1/audit</code></td>
+<td>ML-DSA signature context</td>
+</tr>
+<tr>
+<td><code>foreversafe/v1/owner-replaced</code></td>
+<td>HMAC input for the recovery proof</td>
+</tr>
+<tr>
+<td><code>foreversafe/v1/keyfile</code></td>
+<td>key file AEAD AAD</td>
+</tr>
+</tbody>
+</table>
+<h2 id="4-vault-file-fsv">4. Vault file (<code>.fsv</code>)</h2>
+<pre><code class="language-json">{
+  &quot;format&quot;: &quot;foreversafe-vault&quot;,
+  &quot;version&quot;: 1,
+  &quot;vault_id&quot;: &quot;&lt;16 bytes&gt;&quot;,
+  &quot;created&quot;: 1796999999,
+  &quot;owner&quot;: {
+    &quot;kem_public&quot;: &quot;&lt;1184 B&gt;&quot;,
+    &quot;sig_public&quot;: &quot;&lt;1952 B&gt;&quot;,
+    &quot;wrap&quot;: &quot;&lt;1136 B: HPKE seal of S&gt;&quot;
+  },
+  &quot;recovery&quot;: {
+    &quot;threshold&quot;: 3,
+    &quot;total&quot;: 5,
+    &quot;share_set&quot;: 1,
+    &quot;shares&quot;: [
+      { &quot;index&quot;: 1, &quot;fingerprint&quot;: &quot;&lt;16 B&gt;&quot;, &quot;wrapped&quot;: &quot;&lt;1137 B: HPKE seal of share&gt;&quot; }
+    ]
+  },
+  &quot;content&quot;: { &quot;nonce&quot;: &quot;&lt;24 B&gt;&quot;, &quot;ciphertext&quot;: &quot;&lt;padded plaintext + 16 B tag&gt;&quot; },
+  &quot;audit&quot;: [ { &quot;seq&quot;: 0, &quot;...&quot;: &quot;see section 6&quot; } ]
+}
+</code></pre>
+<ul>
+<li><code>vault_id</code>: 16 random bytes, fixed for the life of the vault.</li>
+<li><code>owner.kem_public</code>/<code>sig_public</code>: the <strong>current</strong> owner keys. <code>wrap</code> lets the owner key recover <code>S</code>.</li>
+<li><code>recovery.share_set</code>: starts at 1 and increases on every re-split. Shares from different sets MUST never be
+combined.</li>
+<li>An owner-only vault uses <code>threshold: 0</code>, <code>total: 0</code>, and <code>shares: []</code>. No recovery request or recovery is possible
+for that policy. Earlier app versions reject this policy. Losing the owner key file or its passphrase means losing
+access permanently until a recovery circle is configured.</li>
+<li><code>shares[].index</code>: the Shamir x-coordinate, <code>1..n</code>, unique. <code>fingerprint</code> = first 16 bytes of
+SHA-256(contact <code>kem_public</code>). Contact names, labels and public keys are <strong>not</strong> in the clear; they live in the
+encrypted content (section 5). A contact finds their entry by fingerprint of their own key.</li>
+<li>The vault MAY additionally be exported with the file extension <code>.fsv</code>; the extension has no semantic meaning.</li>
+</ul>
+<h3 id="wrapping">Wrapping</h3>
+<pre><code>owner.wrap        = HPKE.Seal(owner.kem_public, HKDF-SHA256, ChaCha20Poly1305,
+                              info = enc(&quot;foreversafe/v1/owner-wrap&quot;, vault_id), plaintext = S)
+
+shares[i].wrapped = HPKE.Seal(contact_kem_public, HKDF-SHA256, ChaCha20Poly1305,
+                              info = enc(&quot;foreversafe/v1/share-wrap&quot;, vault_id, u32 share_set,
+                                         u8 index, u8 threshold, u8 total),
+                              plaintext = share_i)       // 33 bytes from shamir.Split(S, n, k)
+</code></pre>
+<p><code>share_i</code> MUST end with the x-coordinate byte and that byte MUST equal <code>index</code>; readers reject otherwise.
+Because <code>info</code> binds the vault, set, index and policy, a wrapped share cannot be replayed into another vault,
+set or slot.</p>
+<h3 id="create">Create</h3>
+<ol>
+<li>Generate <code>S</code> and <code>vault_id</code>; generate or load the owner key file (section 7).</li>
+<li>If recovery is enabled, <code>shares = shamir.Split(S, n, k)</code> and wrap each to its contact; wrap <code>S</code> to the owner.</li>
+<li>Build the content plaintext (section 5) and seal it.</li>
+<li>Append audit event 0, <code>vault_created</code>; write the file.</li>
+</ol>
+<h3 id="re-split-change-contacts-or-policy-without-rotation">Re-split (change contacts or policy without rotation)</h3>
+<p>The owner opens the vault, increments <code>share_set</code>, runs a fresh <code>shamir.Split(S, n, k)</code>, re-wraps every share,
+updates the contact directory in the content, reseals the content (fresh nonce), and appends
+<code>recovery_reconfigured</code>. <code>S</code>, <code>K_content</code> and the owner wrap are unchanged, and the content is resealed only to record the new contact
+directory. Contacts need the updated file to find their reissued share. Old shares are <strong>not</strong> revoked
+(see threat model T-8).
+For an owner-only vault, enabling recovery installs at least two contacts and a valid threshold in one reconfiguration;
+no one-contact intermediate vault is written.</p>
+<h2 id="5-content">5. Content</h2>
+<p>Sealed once per write with a fresh random nonce:</p>
+<pre><code>ciphertext = XChaCha20-Poly1305.Seal(K_content, nonce, padded_plaintext,
+                                     aad = enc(&quot;foreversafe/v1/content&quot;, vault_id))
+padded_plaintext = u32 json_length (big-endian) || json || zero bytes, total length rounded up to a multiple of 4096
+</code></pre>
+<p>Current plaintext JSON (outer file <code>version</code> remains the integer <code>1</code>):</p>
+<pre><code class="language-json">{
+  &quot;version&quot;: &quot;1.1&quot;,
+  &quot;contacts&quot;: [
+    { &quot;index&quot;: 1, &quot;label&quot;: &quot;Alice&quot;, &quot;fingerprint&quot;: &quot;&lt;16 B&gt;&quot;, &quot;kem_public&quot;: &quot;&lt;1184 B&gt;&quot; }
+  ],
+  &quot;compartments&quot;: [
+    { &quot;id&quot;: &quot;&lt;UUID-v4&gt;&quot;, &quot;name&quot;: &quot;personal&quot;, &quot;description&quot;: &quot;Default personal compartment&quot;,
+      &quot;created_at&quot;: &quot;2026-12-15T00:00:00Z&quot;, &quot;items&quot;: [
+        { &quot;id&quot;: &quot;&lt;UUID-v4&gt;&quot;, &quot;key&quot;: &quot;github_pat&quot;, &quot;kind&quot;: &quot;password|note|document&quot;,
+          &quot;created_at&quot;: &quot;2026-12-15T00:00:00Z&quot;, &quot;updated_at&quot;: &quot;2026-12-15T00:00:00Z&quot;,
+          &quot;value&quot;: &quot;&lt;text, or base64url bytes for documents&gt;&quot;, &quot;mime&quot;: &quot;text/plain&quot; }
+      ] }
+  ]
+}
+</code></pre>
+<p><code>mime</code> is optional. Compartment and item UUIDs are unique across the content, compartment names are unique in the
+vault, and item keys are unique within their compartment. Timestamps are RFC 3339. Values are plaintext only inside
+the already-encrypted content, not independently encrypted. Contacts remain in the content. The legacy flat content
+has no content version (or <code>1.0</code>), with <code>contacts</code> and an <code>items</code> array whose fields are <code>id</code>, <code>kind</code>, <code>name</code>,
+<code>created</code>, <code>modified</code>, <code>value</code> and optional <code>mime</code>; its timestamps are Unix seconds. On browser unlock or recovery
+the client places those items in a new <code>personal</code> compartment, appends a signed <code>compartment_created</code> event and saves
+the upgraded content. It retains item IDs, values, kinds, MIME types, timestamps and contacts. Older clients reject
+the new content or new audit event types. Old backups remain usable and are migrated again when restored; the format
+does not prevent use of an offline old copy.</p>
+<p>The padded length is visible: five contacts' 1184-byte public keys alone fill three buckets (12288 bytes), so
+expect a vault with a handful of contacts to start at about 38 KB on disk.</p>
+<p>Padding hides exact size to 4 KiB granularity only. Whole-vault sealing keeps v1 simple; per-item sealing is a
+later version.</p>
+<h2 id="6-audit-chain">6. Audit chain</h2>
+<p>Each event is an object:</p>
+<pre><code class="language-json">{ &quot;seq&quot;: 0, &quot;time&quot;: 1796999999, &quot;type&quot;: &quot;vault_created&quot;,
+  &quot;prev&quot;: &quot;&lt;32 B&gt;&quot;, &quot;content_sha256&quot;: &quot;&lt;32 B&gt;&quot;, &quot;payload&quot;: &quot;&lt;bytes&gt;&quot;, &quot;signature&quot;: &quot;&lt;3309 B&gt;&quot; }
+</code></pre>
+<pre><code>message    = enc(&quot;foreversafe/v1/audit-event&quot;, vault_id, u64 seq, i64 time, type,
+                 prev, content_sha256, payload)
+signature  = MLDSA65.Sign(owner_sig_private, message, context = &quot;foreversafe/v1/audit&quot;)
+event_hash = SHA-256(enc(message, signature))
+</code></pre>
+<ul>
+<li><code>prev</code> is <code>event_hash</code> of event <code>seq-1</code>; 32 zero bytes for <code>seq = 0</code>. <code>seq</code> increases by exactly 1.</li>
+<li><code>content_sha256</code> = SHA-256 of <code>enc(nonce, ciphertext)</code> of the content as it stands <strong>after</strong> the event.</li>
+<li>Event types and payloads (<code>payload</code> is the <code>enc(...)</code> shown):</li>
+</ul>
+<table class="wds-table">
+<thead>
+<tr>
+<th><code>type</code></th>
+<th>Written when</th>
+<th><code>payload</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>vault_created</code></td>
+<td>creation</td>
+<td><code>enc(u8 k, u8 n, u32 share_set, owner_sig_public[, default_compartment_uuid])</code>; legacy events have four fields</td>
+</tr>
+<tr>
+<td><code>content_updated</code></td>
+<td>any item add, replace, remove or rename, or contact-label change</td>
+<td>empty</td>
+</tr>
+<tr>
+<td><code>compartment_created</code></td>
+<td>compartment creation or flat-content migration</td>
+<td><code>enc(compartment_uuid)</code></td>
+</tr>
+<tr>
+<td><code>compartment_renamed</code></td>
+<td>compartment rename</td>
+<td><code>enc(compartment_uuid)</code></td>
+</tr>
+<tr>
+<td><code>item_moved</code></td>
+<td>item move</td>
+<td><code>enc(source_compartment_uuid, destination_compartment_uuid)</code></td>
+</tr>
+<tr>
+<td><code>recovery_reconfigured</code></td>
+<td>re-split or secret rotation</td>
+<td><code>enc(u8 k, u8 n, u32 share_set)</code></td>
+</tr>
+<tr>
+<td><code>owner_replaced</code></td>
+<td>after recovery, new owner keys</td>
+<td><code>enc(new_sig_public, new_kem_public, proof)</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Signer rules: events are signed by the signer in force. The initial signer is <code>owner_sig_public</code> from
+<code>vault_created</code>. An <code>owner_replaced</code> event is signed by the <strong>new</strong> key, and from then on that key is the signer.
+<code>proof = HMAC-SHA256(K_audit, enc(&quot;foreversafe/v1/owner-replaced&quot;, prev, new_sig_public))</code>.
+The proof can only be checked by someone who holds <code>S</code>.</li>
+<li>Chain rules enforced by verifiers: <code>seq</code> runs 0,1,2,... and <code>prev</code> links each event; <code>vault_created</code> appears only
+first and with <code>share_set</code> 1; each <code>recovery_reconfigured</code> raises <code>share_set</code> by exactly 1; recovery is either
+disabled (<code>k = n = 0</code>) or <code>2 &lt;= k &lt;= n &lt;= 16</code>;
+<code>content_updated</code> has an empty payload; payloads are at most 8192 bytes; <code>time</code> is non-negative but need not be
+monotonic; unknown event types are rejected.</li>
+<li><code>time_proof</code> is an optional object <code>{ &quot;service&quot;: &quot;&lt;name&gt;&quot;, &quot;proof&quot;: &quot;&lt;bytes&gt;&quot; }</code> on an event. It is <strong>not</strong> covered by
+the signature or <code>event_hash</code>, so a proof can be attached later. v1 writers omit it; verifiers do not interpret it.</li>
+<li>Event names never include secret names or contact names.</li>
+<li>Audit events are outside the encrypted content: compartment UUIDs and event types/times are visible to anyone
+with the file. Compartment names and secret values are not recorded in event payloads.</li>
+</ul>
+<h3 id="verification-levels">Verification levels</h3>
+<ol>
+<li><strong>Structural</strong>: parse, lengths, limits, indices, <code>share_set</code>.</li>
+<li><strong>Public</strong> (file only): signatures and the hash chain hold; the final signer equals <code>owner.sig_public</code>; the last
+event's <code>content_sha256</code> matches the stored content. <code>owner_replaced</code> events are reported as <em>unproven</em>.</li>
+<li><strong>Secret-holder</strong> (has <code>S</code>): level 2, plus the content opens, and every <code>owner_replaced</code> proof verifies.</li>
+</ol>
+<p>Level 2 detects edits, deletions, reordering and mixed-in content. It cannot detect rollback to an older complete,
+valid file, or wholesale replacement of the chain by someone who regenerates it with new keys. Clients SHOULD
+remember the highest <code>seq</code> and head <code>event_hash</code> seen per <code>vault_id</code> and warn when they regress. Independent
+external timestamping is phase 2 and will populate a new optional event field without changing existing events.</p>
+<h2 id="7-key-files">7. Key files</h2>
+<p>Owner key file and contact key file share one container. Private keys are never stored unprotected.</p>
+<pre><code class="language-json">{
+  &quot;format&quot;: &quot;foreversafe-keyfile&quot;, &quot;version&quot;: 1, &quot;kind&quot;: &quot;owner&quot;,
+  &quot;kdf&quot;: { &quot;alg&quot;: &quot;argon2id&quot;, &quot;time&quot;: 3, &quot;memory_kib&quot;: 65536, &quot;threads&quot;: 4, &quot;salt&quot;: &quot;&lt;16 B&gt;&quot; },
+  &quot;nonce&quot;: &quot;&lt;24 B&gt;&quot;,
+  &quot;ciphertext&quot;: &quot;&lt;seed bytes + 16 B tag&gt;&quot;
+}
+</code></pre>
+<pre><code>key        = Argon2id(passphrase, salt, time, memory_kib, threads, 32)
+plaintext  = owner:   ML-KEM-768 seed (64 B) || ML-DSA-65 seed (32 B)
+             contact: ML-KEM-768 seed (64 B)
+ciphertext = XChaCha20-Poly1305.Seal(key, nonce, plaintext,
+                                     aad = enc(&quot;foreversafe/v1/keyfile&quot;, kind, &quot;argon2id&quot;,
+                                               u32 time, u32 memory_kib, u8 threads, salt))
+</code></pre>
+<ul>
+<li>Readers MUST enforce a floor of <code>time &gt;= 2</code> and <code>memory_kib &gt;= 19456</code> and a ceiling of <code>memory_kib &lt;= 1048576</code>.
+Parameters are authenticated by the AAD, so they cannot be downgraded in place. The floor stops a file that
+claims weak parameters from being accepted.</li>
+<li>The passphrase is used as its UTF-8 bytes with no normalisation, which can differ between input methods; a
+limitation recorded in the threat model.</li>
+<li>A key file does not contain its public keys; they are derived from the seeds. The owner client MUST check that the
+derived owner <code>kem_public</code> equals <code>vault.owner.kem_public</code> before opening a vault.</li>
+</ul>
+<h2 id="8-recovery-messages">8. Recovery messages</h2>
+<p>Recovery needs only the vault file, the contacts' key files and out-of-band communication. No owner key and no
+network are needed.</p>
+<p><strong>Recovery request</strong> (recoverer to each contact):</p>
+<pre><code class="language-json">{ &quot;format&quot;: &quot;foreversafe-recovery-request&quot;, &quot;version&quot;: 1,
+  &quot;vault_id&quot;: &quot;&lt;16 B&gt;&quot;, &quot;share_set&quot;: 1, &quot;request_id&quot;: &quot;&lt;16 B&gt;&quot;,
+  &quot;recoverer_kem_public&quot;: &quot;&lt;1184 B&gt;&quot;, &quot;created&quot;: 1796999999 }
+</code></pre>
+<p>The recoverer creates a fresh ML-KEM-768 keypair for this request. Because contacts answer hours or days later, the
+CLI stores the private key in a passphrase-protected key file of kind <code>contact</code> (section 7) until recovery finishes,
+and tells the user to delete it afterwards.</p>
+<p><strong>Share return</strong> (contact to recoverer):</p>
+<pre><code class="language-json">{ &quot;format&quot;: &quot;foreversafe-share-return&quot;, &quot;version&quot;: 1,
+  &quot;vault_id&quot;: &quot;&lt;16 B&gt;&quot;, &quot;share_set&quot;: 1, &quot;index&quot;: 1, &quot;request_id&quot;: &quot;&lt;16 B&gt;&quot;,
+  &quot;sealed&quot;: &quot;&lt;1137 B&gt;&quot; }
+</code></pre>
+<pre><code>sealed = HPKE.Seal(recoverer_kem_public, HKDF-SHA256, ChaCha20Poly1305,
+                   info = enc(&quot;foreversafe/v1/share-return&quot;, vault_id, u32 share_set, u8 index,
+                              request_id, SHA-256(recoverer_kem_public)),
+                   plaintext = share_i)
+</code></pre>
+<p>Contact procedure: load the vault, find the entry by fingerprint, open <code>wrapped</code> with the contact key, show the human
+<code>vault_id</code> (short form), <code>share_set</code>, <code>k</code>-of-<code>n</code> and the request fingerprint (first 8 bytes of
+SHA-256(<code>recoverer_kem_public</code>)), and release only after the human confirms through an out-of-band channel.</p>
+<p>Recoverer procedure: collect returns with the same <code>vault_id</code>, <code>share_set</code> and <code>request_id</code>, skipping any that do not
+match or do not decrypt; with at least <code>k</code> usable shares, run <code>shamir.Combine</code> on a <code>k</code>-subset, derive <code>K_content</code> and
+open the content. Shares carry no integrity, so a wrong share is only noticed when the content fails to open. When
+more than <code>k</code> usable shares are available the recoverer tries every <code>k</code>-subset in lexicographic order (at most
+C(16,8) = 12870) until one opens the content, so up to <code>usable - k</code> bad shares are tolerated; the bad contact is
+still not identified.
+On success the recoverer creates new owner keys, wraps <code>S</code> to them, appends <code>owner_replaced</code> and writes a <strong>new</strong>
+vault file, leaving the original untouched. Contacts' shares and <code>share_set</code> are unchanged and remain valid. A
+re-split is a separate step (TASK-007).</p>
+<p>Messages are plain files or base64url text. They are not authenticated in v1 (threat model T-10, T-11).</p>
+<h2 id="9-test-vectors-and-conformance">9. Test vectors and conformance</h2>
+<p>TASK-004 produces a golden <code>.fsv</code> generated with injected deterministic randomness, plus golden key file,
+recovery request and share return, checked into <code>testdata/</code>. Parsers MUST be fuzzed (TASK-009). A conformance test
+asserts: round trip byte-identity, rejection of unknown fields, padding, wrong lengths, duplicate indices,
+cross-vault and cross-set share replay, and mixed share sets.</p>
+<h2 id="10-reserved-for-later-versions">10. Reserved for later versions</h2>
+<ul>
+<li><code>identity</code> on each contact for an authenticated key exchange (owner-designed, deferred).</li>
+<li>Optional <code>time_proof</code> field on audit events for OpenTimestamps/Arweave.</li>
+<li>Per-item content sealing and verifiable secret sharing. Secret rotation is implemented in the CLI; it cannot
+revoke access to older vault copies or previously copied plaintext.</li>
+</ul>
+<h2 id="11-private-compartments-normative-phase-2-design">11. Private compartments: normative Phase 2 design</h2>
+<p>Phase 2 changes the outer vault format to <strong>version 2</strong>. The exact JSON fields and migration parser are implemented
+by TASK-040 and later tasks. Version 1 remains valid only for v1 clients and is not silently reinterpreted by them.
+Version 2 keeps the v1 owner recovery secret <code>S</code>, owner and recovery slots, and owner-signing audit chain, but it does
+not put private compartment plaintext in the owner-encrypted content.</p>
+<p>Implemented Phase 2 status: private records, compartment key files, migration, scoped operations, owner recovery
+rewrapping and automatic recipient revocation are present in the native, Wasm and browser stacks. Separate
+per-compartment audit chains, record plaintext formats and deterministic golden vectors remain under verification
+and must be pinned before the format is considered frozen for independent implementation.</p>
+<p><strong>Implementation note (added with TASK-047).</strong> Reading <code>internal/vault</code> shows that several authentication claims in
+this section are design intent that the code does not yet implement: the recipient slot set and the set of private
+records are not covered by any owner signature, and retired signers are accepted for events of any generation.
+<a href="#122-findings-from-the-phase-2-code">Section 12.2</a> lists them. Hosted use must not rely on them until section 12 is
+implemented.</p>
+<p><strong>TASK-067 implementation status.</strong> The format-3 item/header implementation is complete for the scoped core: item events,
+header policy chains, pinned-owner scoped sessions, sealed key names and policies, migration and manifest checks have
+focused implementation and negative tests. Owner epochs and saved heads use fail-closed single-confirmed-owner behavior;
+durable witness/freshness UI and full owner-transition support remain separate tasks (TASK-058 and TASK-069). The
+per-item format does not make hosted use independently audited or production-ready.</p>
+<h3 id="111-structure-and-key-hierarchy">11.1 Structure and key hierarchy</h3>
+<p>The outer owner-encrypted content contains recovery contacts, open compartments and owner-visible compartment
+metadata. It MUST NOT contain private item names, values or item timestamps.</p>
+<p>Each private compartment record is a separate versioned object in the outer format. It has a random UUID, one random
+32-byte compartment DEK, a 24-byte random XChaCha20-Poly1305 nonce and ciphertext, an owner wrap, recipient slots and
+an independently verifiable compartment audit head.</p>
+<pre><code>S
+ |- owner KEM wrap: S to the owner ML-KEM key
+ |- owner compartment wrap: XChaCha20-Poly1305(DEK) under K_owner_comp
+ `- compartment recipient slot: HPKE wrap of DEK to recipient ML-KEM key
+
+DEK
+ `- private record: XChaCha20-Poly1305 of padded compartment JSON
+</code></pre>
+<p><code>K_owner_comp = HKDF-SHA256(secret=S, salt=vault_id, info=&quot;foreversafe/v2/owner-compartment/&lt;compartment_id&gt;&quot;,32)</code>.
+The compartment key file kind is <code>compartment</code>, uses key-file format version 2, Argon2id/XChaCha20-Poly1305 and a
+96-byte plaintext seed: ML-KEM-768 seed (64 bytes) followed by ML-DSA-65 private seed (32 bytes). The KEM and signing
+public keys are separately visible in each slot and are bound to one credential by a SHA-256 fingerprint of
+<code>enc(vault_id, compartment_id, kem_public, sig_public)</code>. A slot is authenticated only against the owner-signed
+policy hash and an independently verified out-of-band fingerprint.</p>
+<h3 id="112-record-and-wrapping-encoding">11.2 Record and wrapping encoding</h3>
+<blockquote>
+<p><strong>Superseded for v3 (2026-12-18):</strong> the private record is split into a header and item objects, section 15. The wrapping
+rules below still apply to the header.</p>
+</blockquote>
+<p>The private record plaintext is strict compartment JSON with <code>version: &quot;2&quot;</code>, name, description, UUID, timestamps and
+items. Item names, values, kinds, MIME types and counts are encrypted. The plaintext is padded to a multiple of 4 KiB
+as in section 5, with the same 32 MiB limit and zeroed padding. The record nonce is fresh from <code>crypto/rand</code>.
+Record AAD is <code>enc(&quot;foreversafe/v2/record&quot;, vault_id, compartment_id, u32(policy_generation), u32(record_version))</code>.
+The owner wrap nonce and ciphertext are separate 24-byte and 48-byte minimum fields; HPKE recipient wraps are
+domain-separated with <code>foreversafe/v2/compartment-dek</code>, and MUST additionally encode vault ID, compartment ID,
+policy generation, slot index and the combined recipient fingerprint.</p>
+<p>The owner wrap MUST authenticate the DEK, compartment ID, policy generation and record generation. Owner unlocking
+derives the owner wrap key from <code>S</code>, not from a compartment key. Recipient slots seal the same DEK and do not reseal
+record ciphertext while adding a recipient. Slot removal does not alter the DEK. A slot with a mismatched vault,
+compartment, generation, public key or fingerprint MUST fail closed.</p>
+<p>The outer format reveals compartment UUID, open/private mode, record nonce/ciphertext size bucket, owner-wrap presence,
+slot count and public fingerprints. It does not reveal private item names, values, kinds, MIME values, counts or
+timestamps. Padding reveals only the 4 KiB plaintext bucket. It MAY reveal record and policy generation and the number
+of audit events. Names and descriptions are still visible in the owner-encrypted content only to owner and recovery
+sessions.</p>
+<h3 id="113-policy-audit-and-scoped-writes">11.3 Policy, audit and scoped writes</h3>
+<blockquote>
+<p><strong>Superseded for v3 (2026-12-18):</strong> collaborators write item events, not a compartment chain; the policy chain is
+owner-only (15.1, 15.2). Slot membership, revocation and recovery rules below still apply.</p>
+</blockquote>
+<p>The owner-signing audit chain has a policy head in every v2 vault. Owner policy events authenticate the private
+compartment set, compartment mode, record version, policy generation, current record hash and the ordered recipient
+slots. Each private record has a separate compartment chain whose events are signed by the owner or by a recipient
+whose signing public key is present in an active slot at that policy generation.</p>
+<p>The exact signed compartment-event message is:</p>
+<p><code>enc(&quot;foreversafe/v2/compartment-event&quot;, vault_id, compartment_id, u64(seq), i64(time), prev_event_hash, u32(policy_generation), u32(record_version), record_sha256, payload, signer_fingerprint)</code>.</p>
+<p>The event hash is SHA-256 of <code>enc(message, signature)</code>. ML-DSA-65 is the signing primitive and uses context
+<code>foreversafe/v2/audit</code>. Payloads MUST contain no plaintext item names or values. Owner policy changes, not scoped
+writers, are the only operations that may change the slot set, policy generation or compartment mode.</p>
+<p>An authorised compartment writer MAY create, replace or remove items and rename item fields only inside their own
+record. It MUST NOT read or modify open compartments, another private record, owner material, contact/recovery policy,
+vault secret, slots or audit state outside that compartment. Owner sessions MAY read and update every compartment.
+The compartment key cannot open <code>S</code> or sign owner-policy events. Record writes commit record ciphertext, one
+authenticated compartment event and the policy-bound record hash atomically with no partial state.</p>
+<p>All writers verify strict JSON, size limits, record and policy generations, slot membership, the compartment chain,
+the policy head and record hash before accepting or applying an update. Rollback means a chain whose head is behind
+the locally persisted head. A fork means a chain sharing neither the persisted head nor a proven successor.
+Clients MUST refuse rollback and MUST refuse or prominently warn on fork and stale policy. A first-use client has no
+trusted head and MUST establish the owner and recipient identities out of band; a locally restored backup is not
+trusted freshness evidence. No local-only mechanism proves freshness when trusted history is itself restored to an older
+copy.</p>
+<p>Owner recovery changes the owner signing and KEM keys according to the v1 recovery proof. A compartment-only client
+MUST NOT automatically trust a replacement signer solely because the replacement public key is in the untrusted file.
+It accepts a recovery transition only by cached owner authority plus valid v1 <code>S</code> proof and owner-replaced audit
+transition, or by explicit out-of-band confirmation. The policy and compartment credentials remain unchanged unless
+the owner also performs an authorised policy update.</p>
+<h3 id="114-migration-and-compatibility">11.4 Migration and compatibility</h3>
+<p>Flat v1 and 1.1 vaults migrate only after successful owner unlock. The personal 1.1 compartment or a new personal
+compartment for flat content is migrated as an <strong>open</strong> compartment in v2. Item identities, values, contacts and
+recovery settings are preserved. Existing v1 audit events are retained and the v2 transition event is appended only
+after its content and outer-format save can be completed atomically. A failed migration or save leaves the stored source
+bytes unchanged and reports an unsaved migration. Automatic retry may re-read the source and must not duplicate IDs or
+events. Existing v1 backups remain usable copies and old v1 clients continue to reject v2. V2 clients reject
+unsupported outer or content versions explicitly.</p>
+<p>Owner replacement and vault-secret rotation MUST rewrap every private record's owner wrap and preserve the active
+compartment DEKs and recipient slots. Owner and recipient credentials are not changed merely by owner replacement.
+Vault-secret loss, owner-wrap loss or fewer recovery shares than required remains loss of owner access; compartment
+keys may still open their own records if the file and policy remain available.</p>
+<h3 id="115-revocation-and-metadata-limits">11.5 Revocation and metadata limits</h3>
+<p>Adding a compartment recipient adds only a slot and wraps the current DEK; it MUST NOT reseal the record. Removing a
+recipient is an owner-authorised policy operation. The vault generates a fresh DEK, reseals only the affected private
+record, rewraps it for the owner and every remaining active recipient, advances the policy and record generations, and
+commits the complete update atomically. A former key cannot decrypt the new ciphertext or recover the new DEK. It
+can retain and use old vault files, copied plaintext and any previously recovered DEK.
+The record retains public recipient signing and KEM information for retired slots so its historical
+compartment audit events remain verifiable. Retired slots have no active wrapped DEK and cannot open new ciphertext.</p>
+<p>Automatic revocation does not revoke an old copy, plaintext already disclosed or DEK caches in process or in key
+holders' devices. Compartment key loss is not externally detectable; owner recovery can re-enrol a replacement
+credential and revoke the lost recipient only when the lost holder is known and OOB re-enrolment has been performed.</p>
+<h3 id="116-deterministic-vectors-and-negative-tests">11.6 Deterministic vectors and negative tests</h3>
+<p>Phase 2 implementation vectors use fixed randomness and a fixed vault UUID, compartment UUID and timestamps. Tests
+MUST cover wrong compartment passphrases and wrong ML-KEM/ML-DSA credentials, altered owner and recipient wraps,
+cross-vault, cross-compartment and cross-policy wrap substitution, slot public-key mismatch, removed and duplicate
+slots, record ciphertext tampering, wrong DEKs, malformed and unknown fields, unsupported versions, generation
+rollback, chain forks, stale policy, owner recovery transitions and automatic revocation. Tests MUST verify that private
+plaintext is absent from the outer JSON and record lengths use the declared 4 KiB buckets. Each golden vector MUST pin
+binary encoding, nonce, ciphertext, policy hash, audit event fields and signatures or a fixed test signature as
+supported by the deterministic test harness.</p>
+<h2 id="12-hosted-storage-and-synchronisation-draft-design-phase-3">12. Hosted storage and synchronisation: draft design (Phase 3)</h2>
+<blockquote>
+<p><strong>Approved, being applied (2026-12-18, TASK-080):</strong> <a href="/docs/item-objects/">item-objects.md</a> replaces the per-compartment
+record in 12.4 to 12.6 and 11.3 with a header plus one object per item.</p>
+</blockquote>
+<p><strong>Status: a draft design for TASK-047. Nothing here is implemented.</strong> The decisions in 12.10 are approved; the
+details of encodings and limits are fixed in TASK-051 and the implementation tasks.
+It builds on section 11 and on <a href="/docs/threat-model/#7-phase-3-hosted-deployment-threat-model">threat-model.md section 7</a>.
+Decisions already taken: the vault owner owns the whole vault and administers sharing (D-1); keys stay per compartment
+and users move or share key files themselves (D-3); every registered key has a required name that appears in audit
+history; names and private compartment contents stay out of plaintext (D-9 default).</p>
+<h3 id="121-goals">12.1 Goals</h3>
+<ol>
+<li>The service stores opaque, versioned objects and enforces who may read or write each one. It never decrypts anything
+and never needs <code>S</code>, a DEK, a private key or a passphrase. It may parse the public record envelope and verify
+signatures over public fields (12.6).</li>
+<li>A compartment collaborator receives only the one record they hold a key for, not the rest of the vault.</li>
+<li>Edits to different compartments never conflict; edits to one compartment conflict only on that record, and the
+conflict is resolved by clients without data loss.</li>
+<li>A malicious service, a malicious collaborator and a removed collaborator are each analysed in 12.7 and 12.8.</li>
+<li>A local <code>.fsv</code> can be imported and exported (12.9).</li>
+</ol>
+<h3 id="122-findings-from-the-phase-2-code">12.2 Findings from the Phase 2 code</h3>
+<p>Read in <code>internal/vault</code> and <code>internal/app</code>. They are not theoretical: each changes what the hosted protocol must add.</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Finding</th>
+<th>Consequence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C-1</td>
+<td><code>AddPrivateRecipient</code> appends a slot without any audit event, and no policy hash exists in the code although 11.3 describes one. The slot set is authenticated only by each slot's own fingerprint.</td>
+<td>Anyone who can write the record and holds the DEK can add a slot for an accomplice, and verifiers cannot tell. A hosted verifier needs an owner-signed statement of the slot set (12.4).</td>
+</tr>
+<tr>
+<td>C-2</td>
+<td>The owner audit chain (<code>Vault.Verify</code>) does not cover the set of private records.</td>
+<td>Removing, replacing or adding a record in the file is not detectable from the owner chain. The hosted root needs an authenticated manifest (12.4).</td>
+</tr>
+<tr>
+<td>C-3</td>
+<td><code>VerifyOwners</code> accepts an event signed by any slot in <code>Slots</code> or <code>RetiredSlots</code>, whatever the event's policy generation.</td>
+<td>A retired key's signature is valid for events after its retirement. Verifiers must check that the signer was active at the event's generation (12.5).</td>
+</tr>
+<tr>
+<td>C-4</td>
+<td>Neither <code>ScopedSession.reseal</code> nor <code>resealPrivateAsOwner</code> increases <code>record_generation</code>; only the chain grows.</td>
+<td>The record generation cannot serve as the object version. The chain sequence number and head are the record's history; the service keeps its own version counter (12.6).</td>
+</tr>
+<tr>
+<td>C-5</td>
+<td><code>app.UnlockScoped</code> parses and opens the record but does not verify the chain or pin the owner key; <code>verifyVault</code> is a separate call.</td>
+<td>A scoped client must run the full record verification before trusting or writing (12.5).</td>
+</tr>
+<tr>
+<td>C-6</td>
+<td><code>ScopedSession.Bytes</code> returns the entire vault file with the changed record spliced in.</td>
+<td>Scoped writes are whole-file writes today. A per-record object removes this (12.3).</td>
+</tr>
+<tr>
+<td>C-7</td>
+<td>Verifying a record needs the owner signing-key history, which <code>Vault.Verify</code> takes from <code>vault_created</code> and <code>owner_replaced</code> events in the outer chain. A collaborator has no outer chain.</td>
+<td>A collaborator pins the owner's signing key at enrolment instead, and an owner key change needs a user-confirmed transition (12.5).</td>
+</tr>
+</tbody>
+</table>
+<h3 id="123-alternatives-considered">12.3 Alternatives considered</h3>
+<table class="wds-table">
+<thead>
+<tr>
+<th></th>
+<th>A. Whole-vault object</th>
+<th>B. Root object plus one object per private record</th>
+<th>C. As B, with server-side signature checks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Collaborator receives</td>
+<td>Everything, including all other records, recovery <code>k</code>/<code>n</code> and the owner chain (F-1)</td>
+<td>Their own record only</td>
+<td>As B</td>
+</tr>
+<tr>
+<td>Scope of a scoped write</td>
+<td>The whole file; the server cannot check it (C-6)</td>
+<td>One record; the service enforces it with ReBAC</td>
+<td>As B, plus the service rejects writes signed by non-slot keys</td>
+</tr>
+<tr>
+<td>Conflicts</td>
+<td>Any two writers collide</td>
+<td>Only writers of the same record collide</td>
+<td>As B</td>
+</tr>
+<tr>
+<td>Bytes per edit</td>
+<td>Whole vault, up to 64 MiB</td>
+<td>One record</td>
+<td>As B</td>
+</tr>
+<tr>
+<td>Server code</td>
+<td>Opaque blob store</td>
+<td>Opaque blob store with per-object ACL and versions</td>
+<td>Also parses record envelopes and verifies ML-DSA signatures over plaintext fields; imports <code>crypto/mldsa</code> and hashing, and no decryption code</td>
+</tr>
+<tr>
+<td>Closeness to <code>.fsv</code></td>
+<td>Identical</td>
+<td>Same JSON per record; assembling the root and records gives a v2 or v3 <code>.fsv</code></td>
+<td>As B</td>
+</tr>
+<tr>
+<td>Main drawback</td>
+<td>Cannot give collaborators isolation</td>
+<td>A second place (the manifest) must stay consistent with the records</td>
+<td>A larger attack surface (the service parses hostile input) and format coupling (it must track version changes); it can check only public fields, never names, the policy statement or items</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Decision D-16 (approved 2026-12-17): C, on one condition: the service decrypts nothing.</strong> It may parse the public
+record envelope and verify signatures over public fields, and nothing else (12.6). B remains the fallback if that
+condition cannot be kept. A is rejected for hosted use because it defeats compartment isolation by construction.</p>
+<h3 id="124-object-model">12.4 Object model</h3>
+<blockquote>
+<p><strong>Superseded (2026-12-18):</strong> the record object is replaced by a header and item objects, 15.1. The root, manifest,
+policy statement and public slot authority below stay.</p>
+</blockquote>
+<p>Each hosted vault has a random 16-byte <code>vault_id</code> (the same as in the file) and these objects:</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Object</th>
+<th>Id</th>
+<th>Contents</th>
+<th>Readable and writable by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Root</td>
+<td><code>root</code></td>
+<td>Everything in a v2 <code>.fsv</code> except <code>private_records</code>: format, <code>vault_id</code>, owner keys and wrap, recovery block, sealed content (contacts, open compartments, <strong>manifest</strong>), owner audit chain</td>
+<td>Vault owner only</td>
+</tr>
+<tr>
+<td>Record</td>
+<td><code>record/&lt;compartment_uuid&gt;</code> (<code>record.&lt;compartment_uuid&gt;</code> in API paths, <a href="/docs/hosted-api/">hosted-api.md</a>)</td>
+<td>One <code>PrivateRecord</code> exactly as in 11.2, with the policy statement below inside its sealed plaintext</td>
+<td>Owner, and accounts with a collaborator relationship to that compartment</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Manifest (new, owner-authenticated).</strong> The root's sealed content gains <code>private_records: [{compartment_id, policy_generation}]</code>, listing every private record that should exist. Because the content is sealed under <code>S</code>, bound to
+the owner chain by the content hash, and changed only by owner operations, a missing, extra or older record is
+detectable by the owner (closes C-2). It does not hold record heads, so collaborator writes never touch the root.</p>
+<p><strong>Policy statement (new, owner-signed).</strong> The sealed plaintext of each record carries a <code>policy</code> object:</p>
+<pre><code>policy = { policy_generation: u32, owner_epoch: u32,
+           keys: [ { index: u32, fingerprint: 16 B, name: string, role: &quot;write&quot;,
+                     added_generation: u32, retired_generation: u32 | absent } ],
+           signature: ML-DSA-65 by the owner key of owner_epoch }
+signed bytes = enc(&quot;foreversafe/v3/policy&quot;, vault_id, compartment_id, u32(policy_generation), u32(owner_epoch),
+                   enc(keys...))
+context      = &quot;foreversafe/v3/policy&quot;
+</code></pre>
+<ul>
+<li><code>name</code> is required, 1 to 64 UTF-8 characters, no control characters, unique case-insensitively among all keys of the
+compartment, active or retired. It is fixed at enrolment; correcting it means revoking and enrolling again. Because
+it lives only inside the sealed plaintext, the service and anyone without the DEK never see it.</li>
+<li>Only the owner creates or changes the statement. A collaborator's write copies it verbatim, so a collaborator cannot
+rename, add, remove or re-role a key without breaking the signature. Revocation raises <code>policy_generation</code>, as in
+11.5. Enrolment keeps the generation, because adding a key does not reseal the record or rewrap other slots. The
+owner re-signs the statement on both. Verifiers require an exact match with <code>Slots</code>, so an older or newer statement
+for the same generation is rejected unless the slots were rolled back too, which the head checks in 12.5 catch.</li>
+<li><code>role</code> has one value, <code>write</code>, in v1 of this design. The field is reserved so a read-only role can later be
+enforced by verifiers (events signed by a read key are rejected). See D-15.</li>
+<li>Resolves C-1: the set of active keys in <code>policy</code> must equal the set of <code>Slots</code> (index and fingerprint).</li>
+</ul>
+<p><strong>Public slot authority (new, owner-signed events).</strong> A verifier that cannot decrypt, including the service, still needs
+to know which keys are authorised. The chain gains an owner-signed event <code>private_recipient_enrolled</code> with payload
+<code>enc(u32 index, fingerprint, u32 policy_generation)</code>; the existing <code>private_created</code> and <code>private_recipient_revoked</code>
+events already mark the start and the retirement of keys. The authorised slot set at any point of the chain is the
+fold of these owner-signed events, so it is derivable from public data. Clients additionally require the fold, the
+<code>policy</code> keys and <code>Slots</code> to agree. Key names stay out of these events; they appear only in the sealed statement.</p>
+<p>Audit events keep carrying only <code>signer_fingerprint</code>. Clients display the key name by looking the fingerprint up in the
+policy statement, and display <code>owner</code> for the owner's fingerprint. A retired key's name stays in the statement so older
+events still resolve.</p>
+<h3 id="125-verification-rules-for-a-fetched-record">12.5 Verification rules for a fetched record</h3>
+<blockquote>
+<p><strong>Amended (2026-12-18):</strong> steps 5 and 6 below are replaced by 15.4 for items; steps 1 to 4 verify the header.</p>
+</blockquote>
+<p>A client MUST do all of these before showing or writing, and again after any fetch that changes the version:</p>
+<ol>
+<li>Parse strictly and apply the size limits of section 2 and 11.2.</li>
+<li>Unwrap the DEK from its own slot (this fails closed on a wrong vault, compartment, generation or fingerprint) and
+open the record.</li>
+<li>Verify the policy statement's signature against the <strong>pinned owner signing key of its <code>owner_epoch</code></strong> (13.3), check
+that its generation equals the record's, and that its active keys equal both <code>Slots</code> and the slot set folded from
+the owner-signed events. Check its own fingerprint is active.</li>
+<li>Verify the chain: signatures, linkage, record hash on the latest event, and that each signer is the owner key of
+the event's <code>owner_epoch</code> or a key that was active at the event's <code>policy_generation</code>
+(<code>added_generation &lt;= generation &lt; retired_generation</code>), using the folded set, and that owner epochs obey 13.3. This
+closes C-3.</li>
+<li>Check that the chain extends the head previously accepted for this record (<code>ChainHead</code>, <code>Extends</code>). A shorter chain is
+a rollback and a different successor is a fork; both are refused unless the user insists. With no stored head the
+result is <code>unverified</code>, never <code>verified</code> (see D-6).</li>
+<li>Persist the new head locally before reporting success.</li>
+</ol>
+<p>The <strong>pinned owner signing keys</strong> are given to a collaborator in the access bundle (13.2) together with <code>vault_id</code>, the
+compartment UUID and their slot index, and checked through the check-code process in
+<a href="/docs/enrolment/#41-steps">enrolment.md</a>. A later event signed under a higher owner epoch than the confirmed one is held back
+until the user confirms the change out of band (C-7, F-7, 13.3). The owner client runs the same rules plus the manifest
+check.</p>
+<h3 id="126-versions-conditional-writes-and-atomicity">12.6 Versions, conditional writes and atomicity</h3>
+<blockquote>
+<p><strong>Amended (2026-12-18):</strong> the service-side checks below are replaced by 15.5 and
+<a href="/docs/hosted-api/#6-service-side-checks-mapped-to-responses">hosted-api.md section 6</a>. The version counter, idempotency,
+history, multi-object commit and delete rules stay, as amended in hosted-api.md.</p>
+</blockquote>
+<ul>
+<li>The service assigns each object an integer <code>version</code> (1, 2, ...) and records <code>body_sha256</code>. The record's own history
+is its chain, not this counter (C-4).</li>
+<li><strong>Create:</strong> <code>If-None-Match: *</code>. <strong>Update:</strong> <code>If-Match: &lt;version&gt;</code>. The service checks authorisation and the version
+in one transaction and returns the new version, or <code>409</code> with the current version and no body. It never merges.</li>
+<li><strong>Idempotency:</strong> every write carries a client-generated <code>Idempotency-Key</code> (128 random bits). A repeat with the same
+key and body returns the original result; the same key with a different body is <code>422</code>. The service stores keys for a
+window agreed with the operator (D-10).</li>
+<li><strong>History:</strong> the service keeps previous versions of every object for a retention agreed with the operator, so an owner
+can restore an earlier record version and an investigator can match a write to its author.</li>
+<li><strong>Multi-object commit:</strong> owner operations that change more than one object (create or delete a compartment, enrol,
+revoke and rotate, change the manifest) use one all-or-nothing request carrying <code>{object, expected_version, body}</code>
+entries. If the service lacks it, the fallback order is record first and root second, and a client that finds the root
+manifest behind a record (higher <code>policy_generation</code>) treats it as an incomplete commit and finishes it. Collaborators
+are never affected by a pending root update.</li>
+<li><strong>Delete</strong> is owner-only and leaves a tombstone version; a collaborator sees <code>unavailable</code>, not a proof of deletion.</li>
+<li><strong>Pending rotation.</strong> When the service removes a collaborator relationship it marks the record <code>rotation_pending</code> until a
+record with a higher <code>policy_generation</code> is committed. Behaviour of writes meanwhile is D-14.</li>
+<li>Limits, quotas and retention numbers are set in TASK-051 from D-10. The design assumes each edit rewrites the whole
+record (up to the 32 MiB plaintext limit). Chain growth needs a checkpoint or compaction rule, left to TASK-050.</li>
+</ul>
+<p><strong>Service-side checks (D-16).</strong> On every record write, after authorisation and the version check, the service verifies
+only public data:</p>
+<ol>
+<li>The body parses strictly as a record envelope, within size, bucket and field-length limits.</li>
+<li>The submitted chain extends the stored chain exactly: the stored events are an unchanged prefix and at least one
+new event follows. A rewritten, shortened or forked history is rejected (<code>422</code>). The one exception is an owner
+compaction (14.2).</li>
+<li>Every new event's ML-DSA signature verifies, and its signer is the owner or a key in the slot set folded from the
+owner-signed events up to that point. Owner-only event types (<code>private_recipient_enrolled</code>,
+<code>private_recipient_revoked</code>) must be signed by an owner key.</li>
+<li><code>Slots</code>, <code>RetiredSlots</code> and <code>policy_generation</code> in the body equal the folded result; they change only through an
+owner-signed event.</li>
+<li>The latest event's <code>record_sha256</code> equals the hash of the submitted record ciphertext.</li>
+</ol>
+<p>The owner's public signing-key history is read from the plaintext audit events of the stored root (<code>vault_created</code>,
+<code>owner_replaced</code>); the service does not check the secret-dependent replacement proof (F-7), so an <code>owner_replaced</code>
+event is not applied at once: it is held for a cancellable delay and can be cancelled by a signature from the current owner key
+(D-23, <a href="/docs/hosted-api/#85-owner-key-replacement-d-23">hosted-api.md section 8.5</a>). The service <strong>never</strong>
+decrypts, unwraps, derives or holds any key, and cannot see the policy statement, key names, the manifest or any item.</p>
+<p>These checks protect against malicious or faulty <em>clients</em> (a collaborator, a buggy build). They are not a security
+boundary against the service itself: a compromised service can skip them, so clients repeat every check in 12.5.</p>
+<p>Dependency rule: the code that does the checks lives in a service-safe package with the direct-import allowlist in
+<a href="/docs/hosted-api/#121-the-import-boundary">hosted-api.md 12.1</a>. Its resolved graph forbids <code>crypto/hpke</code>, <code>crypto/mlkem</code>,
+<code>x/crypto</code> (AEAD and Argon2), <code>crypto/hkdf</code>, <code>internal/shamir</code> and the key-handling parts of <code>internal/crypto</code>.
+The shared encoding helpers live outside <code>internal/crypto</code>; the hosted service's own dependency-graph check remains
+part of TASK-054.</p>
+<h3 id="127-what-the-service-learns">12.7 What the service learns</h3>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Visible to the service (and anyone who can read its storage)</th>
+<th>Not visible</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Account identifiers, relationships, roles, sign-in and request times, IP addresses</td>
+<td>Item names, values, kinds, MIME values, counts, timestamps inside records</td>
+</tr>
+<tr>
+<td>Object ids (<code>vault_id</code>, compartment UUIDs), sizes (4 KiB buckets plus tag), version history, <code>body_sha256</code></td>
+<td>Compartment names and descriptions, contact names, open-compartment contents</td>
+</tr>
+<tr>
+<td>Per record: generations, slot count, slot public keys and fingerprints, wrapped DEKs (ciphertext), chain events with type, time, sequence, signer fingerprint</td>
+<td>Key names, <code>S</code>, DEKs, private keys, passphrases</td>
+</tr>
+<tr>
+<td>Root: owner public keys, wraps, recovery <code>k</code> and <code>n</code> and share fingerprints, owner chain (including the owner's signing-key history the service reads)</td>
+<td>The manifest, which sits in sealed content</td>
+</tr>
+</tbody>
+</table>
+<p>A collaborator sees only their own record's row, plus nothing from other records or the root. They do learn the slot
+count and co-holders' fingerprints, and they see event times and types for that compartment. Padding does not hide
+activity patterns.</p>
+<h3 id="128-adversary-walk-through">12.8 Adversary walk-through</h3>
+<p><strong>Malicious or compromised service</strong></p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>It can</th>
+<th>Effect</th>
+<th>Detection or limit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Read everything it stores</td>
+<td>Ciphertext, public keys and the metadata in 12.7</td>
+<td>Unavoidable; confidentiality rests on the client (HT-1, HT-33)</td>
+</tr>
+<tr>
+<td>Withhold, delete or delay an object</td>
+<td>Denial of service</td>
+<td>Collaborator sees <code>unavailable</code>; owner sees a manifest entry with no record (P-11)</td>
+</tr>
+<tr>
+<td>Serve an older valid version</td>
+<td>Rollback</td>
+<td>Detected by a client holding a newer head (step 5); <code>unverified</code> on a new device (P-7)</td>
+</tr>
+<tr>
+<td>Serve different valid histories to different users</td>
+<td>Equivocation</td>
+<td>Undetected without a witness (D-6, P-12)</td>
+</tr>
+<tr>
+<td>Modify a record body</td>
+<td>Corruption</td>
+<td>AEAD, record hash or chain signature fails</td>
+</tr>
+<tr>
+<td>Add a slot or swap a public key in a record</td>
+<td>Would grant access to an attacker's key</td>
+<td>Slot set must match the owner-signed events and policy statement (P-4); wrap needs the DEK, which the service lacks</td>
+</tr>
+<tr>
+<td>Substitute a collaborator's public key during enrolment</td>
+<td>Owner wraps the DEK to the attacker</td>
+<td>Owner verifies the fingerprint out of band before enrolling (HT-2, P-5)</td>
+</tr>
+<tr>
+<td>Add relationships</td>
+<td>Account can fetch ciphertext</td>
+<td>No key, no plaintext</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Malicious authorised collaborator</strong></p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>It can</th>
+<th>Effect</th>
+<th>Detection or limit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Write garbage or delete items in their record with valid signatures</td>
+<td>Content damage to that compartment only</td>
+<td>Version history and owner restore; the event names the key and the service log names the account (P-15)</td>
+</tr>
+<tr>
+<td>Copy plaintext and the DEK</td>
+<td>Disclosure</td>
+<td>Cannot be prevented or revoked retroactively</td>
+</tr>
+<tr>
+<td>Add a slot for an accomplice</td>
+<td>Extra holder</td>
+<td>Rejected by the service (no owner-signed enrolment event) and by verifying clients (P-4, P-16)</td>
+</tr>
+<tr>
+<td>Re-upload an older record version</td>
+<td>Rollback of their own record</td>
+<td>Rejected by the service (chain does not extend the stored chain, P-18) and by clients with a stored head (P-7)</td>
+</tr>
+<tr>
+<td>Write to another record or the root</td>
+<td>None</td>
+<td>Service ACL denies; the service and clients also reject events from keys not authorised for that record (P-6)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Removed collaborator</strong></p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>It can</th>
+<th>Effect</th>
+<th>Detection or limit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fetch the record</td>
+<td>Denied by the service immediately</td>
+<td>Relationship removal</td>
+</tr>
+<tr>
+<td>Use old copies and the old DEK</td>
+<td>Reads old data</td>
+<td>Permanent; stated in the documentation (HT-20)</td>
+</tr>
+<tr>
+<td>Sign events after retirement</td>
+<td>Rejected</td>
+<td>Generation rule (P-17)</td>
+</tr>
+<tr>
+<td>Read ciphertext sealed after rotation</td>
+<td>Cannot</td>
+<td>New DEK, not wrapped to their key</td>
+</tr>
+</tbody>
+</table>
+<h3 id="129-import-export-and-compatibility">12.9 Import, export and compatibility</h3>
+<ul>
+<li><strong>Import (owner).</strong> A v1 or v1.1 file is first migrated locally by the existing owner-unlock migration; then a v2 file is
+split into a root and records. Because the policy statement and manifest are new, the owner client adds them while
+uploading (resealing each record at a higher <code>record_generation</code> and signing a statement for its current slots).
+The hosted vault is created as <code>pending</code> and becomes visible only after the multi-object commit succeeds, so a failed
+upload leaves the local file unchanged and no partial vault (P-13).</li>
+<li><strong>Export (owner).</strong> The owner client downloads root and records, verifies them, and assembles a <code>.fsv</code>. It is valid
+under the v3 rules; for a local v2-only client the statements and manifest are dropped, which loses key names for
+attribution but not the chains. Byte identity with the uploaded file is not required, because nothing is signed over
+JSON text (section 2).</li>
+<li><strong>Export (collaborator).</strong> Only that record, as a record file. A collaborator cannot produce a <code>.fsv</code> (P-14).</li>
+<li><strong>Versioning.</strong> The statement and manifest are a format and content version bump (&quot;3&quot;). Hosted clients reject versions
+they do not know. Existing local-only vaults and clients are unchanged (HG-7).</li>
+</ul>
+<h3 id="1210-decisions">12.10 Decisions</h3>
+<p>Decided 2026-12-17:</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Decision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D-13</td>
+<td>Approved: format and content version 3 adds the owner-signed policy statement (key names, active and retired generations), the owner-signed <code>private_recipient_enrolled</code> event and the root manifest.</td>
+</tr>
+<tr>
+<td>D-14</td>
+<td>Approved: while a rotation is pending, writes are accepted and flagged, the owner is notified, and writes are blocked after an operator-set limit.</td>
+</tr>
+<tr>
+<td>D-15</td>
+<td>Deferred: no read-only collaborator role in the first hosted release. Everyone with a key can write. The statement's <code>role</code> field is reserved so a later release can have verifiers reject events signed by a read-only key; tracked as TASK-066 in the specification.</td>
+</tr>
+<tr>
+<td>D-16</td>
+<td>Approved: the service may verify signatures over public fields (alternative C) provided it decrypts nothing (12.6).</td>
+</tr>
+</tbody>
+</table>
+<h3 id="1211-concrete-cases-for-verification">12.11 Concrete cases for verification</h3>
+<blockquote>
+<p><strong>Amended (2026-12-18):</strong> see 15.8 for the cases restated for items (PI-1 to PI-52 in item-objects.md).</p>
+</blockquote>
+<p>These are the design's acceptance cases. The later tasks implement them as tests; here each states the expected result.</p>
+<table class="wds-table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Case</th>
+<th>Expected</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P-1</td>
+<td>Two collaborators edit one record from the same version</td>
+<td>Second write gets <code>409</code>; client refetches, verifies the chain extends its base, replays its item operations, keeps both on an item clash as a named conflict copy</td>
+</tr>
+<tr>
+<td>P-2</td>
+<td>Two collaborators edit different records</td>
+<td>Both succeed; no conflict</td>
+</tr>
+<tr>
+<td>P-3</td>
+<td>A collaborator writes with an old version after the owner rotated the DEK</td>
+<td><code>409</code>; after refetch the client unwraps the new DEK if still in the statement, otherwise its queued operations are kept as orphaned and not submitted</td>
+</tr>
+<tr>
+<td>P-4</td>
+<td>A slot is added to a record by a collaborator or the service</td>
+<td>Rejected by the service (no owner-signed enrolment event) and by verifying clients (active keys differ from the signed events and statement). A vector on the current v2 code documents that v2 accepts it</td>
+</tr>
+<tr>
+<td>P-5</td>
+<td>The service swaps a collaborator's public key in the enrolment bundle</td>
+<td>Owner's out-of-band fingerprint check fails; the owner-signed statement records only the verified fingerprint</td>
+</tr>
+<tr>
+<td>P-6</td>
+<td>A collaborator submits writes to another record or the root</td>
+<td>Service returns <code>403</code>; if a malicious service stores it, owner and other clients reject events whose signer is not authorised for that record</td>
+</tr>
+<tr>
+<td>P-7</td>
+<td>An older valid record version is re-uploaded or served</td>
+<td>Clients with a stored head refuse (rollback); a new device shows <code>unverified</code></td>
+</tr>
+<tr>
+<td>P-8</td>
+<td>A client retries a write after a timeout</td>
+<td>Same <code>Idempotency-Key</code> returns the original result without a duplicate chain event; a different body under the same key is <code>422</code></td>
+</tr>
+<tr>
+<td>P-9</td>
+<td>An owner multi-object commit fails midway</td>
+<td>No object changes; with the fallback ordering a later sync detects manifest-behind and completes it</td>
+</tr>
+<tr>
+<td>P-10</td>
+<td>A removed account presents the old key file</td>
+<td>Service denies; an old copy opens old data only; the post-rotation record cannot be opened</td>
+</tr>
+<tr>
+<td>P-11</td>
+<td>The service deletes or withholds a record</td>
+<td>Collaborator sees <code>unavailable</code>; owner reports a manifest entry with no record</td>
+</tr>
+<tr>
+<td>P-12</td>
+<td>The service shows two clients different valid histories</td>
+<td>Not detected; both report <code>unverified</code> until a witness exists (D-6)</td>
+</tr>
+<tr>
+<td>P-13</td>
+<td>Import a v2 <code>.fsv</code> with open compartments and two private records, then export</td>
+<td>Verification passes after import and export; the failed-upload variant leaves the local file unchanged and creates no visible vault</td>
+</tr>
+<tr>
+<td>P-14</td>
+<td>A collaborator tries to export the vault</td>
+<td>Only their record is exportable</td>
+</tr>
+<tr>
+<td>P-15</td>
+<td>Key <code>alice-laptop</code> is used from account <code>bob</code></td>
+<td>Chain event resolves to <code>alice-laptop</code>; service log shows account <code>bob</code>, object, version and <code>body_sha256</code>; the two records can be joined</td>
+</tr>
+<tr>
+<td>P-16</td>
+<td>A collaborator alters a key name in the statement they carry</td>
+<td>Statement signature fails; write rejected by verifiers</td>
+</tr>
+<tr>
+<td>P-17</td>
+<td>A retired key signs an event after its retirement</td>
+<td>Rejected by the generation rule, by the service and by clients</td>
+</tr>
+<tr>
+<td>P-18</td>
+<td>A collaborator uploads a record whose chain rewrites, shortens or forks the stored history</td>
+<td>Service returns <code>422</code> (stored events must be an unchanged prefix); a malicious service that stores it is caught by clients with a head</td>
+</tr>
+<tr>
+<td>P-19</td>
+<td>Inspect the hosted service's dependency graph</td>
+<td>It contains signature and hash packages but none of the decryption, unwrapping, key-derivation or key-file packages of 12.6</td>
+</tr>
+<tr>
+<td>P-20</td>
+<td>A write signed by an authorised key reaches the service with a forged <code>record_sha256</code> or a body that differs from the hashed ciphertext</td>
+<td>Service returns <code>422</code> (check 5)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="13-enrolment-messages-and-owner-epochs-draft-design-phase-3">13. Enrolment messages and owner epochs: draft design (Phase 3)</h2>
+<p><strong>Status: draft design.</strong> A standalone signed enrolment request is implemented and tested; the access bundle, owner
+epochs and risk acknowledgement remain unfinished under TASK-069. Format 3 integration depends on completing TASK-067
+and TASK-068. The ceremonies that use them are in <a href="/docs/enrolment/">enrolment.md</a>.</p>
+<h3 id="131-enrolment-request-collaborator-to-owner">13.1 Enrolment request (collaborator to owner)</h3>
+<pre><code class="language-json">{ &quot;format&quot;: &quot;foreversafe-enrolment-request&quot;, &quot;version&quot;: 1,
+  &quot;kem_public&quot;: &quot;&lt;1184 B&gt;&quot;, &quot;sig_public&quot;: &quot;&lt;1952 B&gt;&quot;,
+  &quot;proposed_name&quot;: &quot;alice-laptop&quot;, &quot;created&quot;: 1796999999,
+  &quot;signature&quot;: &quot;&lt;3309 B&gt;&quot; }
+</code></pre>
+<pre><code>signed bytes = enc(&quot;foreversafe/v3/enrolment-request&quot;, kem_public, sig_public, proposed_name, i64(created))
+signature    = ML-DSA-65 by sig_public's key, context &quot;foreversafe/v3/enrolment&quot;
+</code></pre>
+<ul>
+<li>Strict parsing, no unknown fields, the length rules of section 2. <code>proposed_name</code> follows the name rules of
+<a href="/docs/enrolment/#5-key-names">enrolment.md section 5</a>; the owner's final name may differ and is the one that is signed.</li>
+<li>The signature proves possession of the signing key and detects damage in transit. It does not authenticate the sender:
+that is the check code on the key fingerprint, <code>SHA-256(enc(kem_public, sig_public))</code>.</li>
+<li>The request names no vault or compartment, so one key can be enrolled elsewhere. <code>created</code> is informational.
+A replayed request is harmless because the owner confirms the check code and chooses the name each time.</li>
+</ul>
+<h3 id="132-access-bundle-owner-to-collaborator">13.2 Access bundle (owner to collaborator)</h3>
+<pre><code class="language-json">{ &quot;format&quot;: &quot;foreversafe-access-bundle&quot;, &quot;version&quot;: 1,
+  &quot;vault_id&quot;: &quot;&lt;16 B&gt;&quot;, &quot;compartment_id&quot;: &quot;&lt;uuid&gt;&quot;, &quot;slot_index&quot;: 3,
+  &quot;policy_generation&quot;: 2, &quot;owner_epoch&quot;: 1,
+  &quot;owner_keys&quot;: [ { &quot;epoch&quot;: 0, &quot;sig_public&quot;: &quot;&lt;1952 B&gt;&quot; }, { &quot;epoch&quot;: 1, &quot;sig_public&quot;: &quot;&lt;1952 B&gt;&quot; } ],
+  &quot;locator&quot;: &quot;https://vault.example.org/&quot;, &quot;created&quot;: 1796999999,
+  &quot;signature&quot;: &quot;&lt;3309 B&gt;&quot; }
+</code></pre>
+<pre><code>signed bytes = enc(&quot;foreversafe/v3/access-bundle&quot;, vault_id, compartment_id, u32(slot_index), u32(policy_generation),
+                   u32(owner_epoch), enc(owner_keys...), locator, i64(created))
+signature    = ML-DSA-65 by the owner key of owner_epoch, context &quot;foreversafe/v3/access&quot;
+</code></pre>
+<ul>
+<li><code>owner_keys</code> lists every owner signing key by epoch, contiguous from 0 to <code>owner_epoch</code>, at most 64 entries. The key
+of <code>owner_epoch</code> is the signer.</li>
+<li>The collaborator recomputes the <strong>owner fingerprint</strong> of the signing key (<code>SHA-256(enc(&quot;foreversafe/v2/owner&quot;, sig_public))</code>) and must type the owner's check code before anything is pinned. The earlier keys are trusted only
+because the confirmed key signed the list.</li>
+<li><code>slot_index</code> and <code>policy_generation</code> are hints. The record, verified by 12.5, is authoritative. <code>locator</code> is a
+hint covered by the signature so a relay cannot redirect a client to another service unnoticed.</li>
+<li>The pin is <code>{vault_id, compartment_id, owner_keys}</code>. Pins are local; a new device needs the bundle and the check code
+again.</li>
+</ul>
+<h3 id="133-owner-epochs">13.3 Owner epochs</h3>
+<ul>
+<li>The owner signing key at vault creation has epoch 0. Each <code>owner_replaced</code> event in the root's owner chain raises the
+epoch by one. The service reads the current epoch from the root's plaintext events (12.6).</li>
+<li>From format version 3, record events use the label <code>foreversafe/v3/compartment-event</code> and sign one more field:</li>
+</ul>
+<pre><code>enc(&quot;foreversafe/v3/compartment-event&quot;, compartment_id, u64(seq), i64(time), prev, u32(policy_generation),
+    u32(record_generation), record_sha256, payload, signer_fingerprint, u32(owner_epoch))
+</code></pre>
+<p>An owner-signed event carries its signing key's epoch. An event signed by a collaborator key carries the epoch of
+the owner key that collaborator has pinned; it is informational and MUST NOT exceed the current epoch.</p>
+<ul>
+<li>Rules for owner-signed events and policy statements:
+<ol>
+<li>They verify only against the owner key of their stated epoch.</li>
+<li>Along one chain the epoch of owner-signed events never decreases.</li>
+<li>A verifier that has confirmed epoch <code>E</code> rejects a <strong>new</strong> owner-signed event with an epoch lower than <code>E</code>. The
+service applies the same rule with <code>E</code> equal to the root's current epoch (an addition to the checks in 12.6).</li>
+<li>An epoch above the confirmed one is held back until the user confirms the new owner key (13.2).</li>
+<li>A policy statement signed in an earlier epoch stays valid for exactly the slot set it describes; later changes are
+signed under the current epoch.</li>
+</ol>
+</li>
+<li>The recovery proof inside <code>owner_replaced</code> is still checkable only by someone who holds <code>S</code> (F-7). Collaborators rely
+on the check code, not on that proof.</li>
+</ul>
+<h3 id="134-root-event-added-by-task-049">13.4 Root event added by TASK-049</h3>
+<p><code>risk_acknowledged</code> is an owner-signed event in the root chain with payload <code>enc(u32(text_version), u8(recovery_configured))</code>.
+It is appended at hosted vault creation and when the recovery circle is removed (<a href="/docs/enrolment/#11-owner-risk-acknowledgement-at-vault-creation-ig-11">enrolment.md section 11</a>).</p>
+<h3 id="135-required-negative-tests">13.5 Required negative tests</h3>
+<p>Request with an invalid signature, altered public key, unknown field, bad name, or duplicate name; bundle with an
+altered vault id, compartment id, slot index, locator or key list, a non-contiguous epoch list, or a signer that is not
+the key of <code>owner_epoch</code>; an owner-signed event with a lower epoch than the confirmed one, a decreasing epoch within a
+chain, and an epoch above the current one; a statement from an earlier epoch whose slot set no longer matches the record.
+Deterministic vectors fix the request and bundle bytes and their signatures.</p>
+<h2 id="14-synchronisation-additions-draft-design-phase-3">14. Synchronisation additions: draft design (Phase 3)</h2>
+<p><strong>Status: a draft design for TASK-050. Nothing here is implemented.</strong> Part of format version 3 (D-13), built by TASK-067
+and the sync tasks. The behaviour that uses them is in <a href="/docs/sync/">sync.md</a>.</p>
+<h3 id="141-operation-identifier-in-item-events">14.1 Operation identifier in item events</h3>
+<p>From version 3 the payload of <code>private_item_added</code>, <code>private_item_updated</code>, <code>private_item_removed</code> and
+<code>private_item_renamed</code> is <code>enc(item_id, op_id)</code> with <code>op_id</code> 16 random bytes. A client that replays a queued operation
+reuses that operation's <code>op_id</code>; any other writer uses a fresh random one. <code>op_id</code> carries no information about the item.
+Its purpose is that a client whose write may have succeeded can find its own operations in the chain and not apply them
+twice (<a href="/docs/sync/#42-crashes">sync.md section 4.2</a>). A payload with another field count or an <code>op_id</code> of the wrong length is
+rejected.</p>
+<h3 id="142-checkpoint-event-and-compaction">14.2 Checkpoint event and compaction</h3>
+<p><code>private_checkpoint</code> is an owner-signed event appended at the tip, with <code>seq = covered_seq + 1</code> and <code>prev</code> equal to the
+hash of the event at <code>covered_seq</code>:</p>
+<pre><code>payload = enc(u64(covered_seq), covered_head (32 B), u32(policy_generation), slot_set_hash (32 B))
+slot_set_hash = SHA-256(enc(for each active slot in index order: u32(index), fingerprint))
+</code></pre>
+<ul>
+<li>It carries the signer's <code>owner_epoch</code> (13.3) and obeys the epoch rules. Collaborator keys cannot sign it.</li>
+<li><strong>Compaction.</strong> A later owner write MAY drop every event before the latest checkpoint. The served chain then begins with
+a checkpoint whose <code>prev</code> refers to an event that is not served. Sequence numbers do not restart.</li>
+<li><strong>Verification of a chain that begins with a checkpoint:</strong> the first event must be a <code>private_checkpoint</code>; its
+<code>prev</code> is not checked against zero; the initial state is the checkpoint's <code>policy_generation</code> and <code>slot_set_hash</code>, which
+must equal the record's; all other rules of 12.5 apply to the events after it.</li>
+<li><strong>Service check (addition to 12.6):</strong> a compaction write is accepted only if the new first event is an owner-signed
+checkpoint whose <code>covered_head</code> equals the stored hash at <code>covered_seq</code>, the events after the checkpoint are identical
+to the stored ones, the epoch is current, and the size caps are respected. Check 2 of 12.6 (stored events are an unchanged
+prefix) applies to every other write.</li>
+<li>A client whose head is before the checkpoint cannot prove ancestry for the dropped region. It verifies the signature,
+epoch, generation and that the sequence number has not decreased, and the loss of fork detection for that region is a stated
+limit (<a href="/docs/sync/#10-growth-and-checkpoints">sync.md section 10</a>).</li>
+<li>A served root or compartment-header chain is limited to 256 events. A write that would exceed the limit is rejected until
+the owner appends a checkpoint and compacts the prefix; a compacted chain may begin at the checkpoint and keeps sequence numbers.</li>
+<li>A compartment header is limited to 64 active plus retired recipient slots. A checkpoint may fold and remove retired slots,
+after which they no longer count; folding is not a recipient restoration and does not change the active slot set.</li>
+</ul>
+<h3 id="143-required-negative-tests">14.3 Required negative tests</h3>
+<p>An item event without an <code>op_id</code> or with a wrong length; a checkpoint signed by a collaborator key or with a lower epoch; a
+checkpoint whose <code>covered_head</code>, <code>covered_seq</code> or <code>slot_set_hash</code> is wrong; a chain that starts with a non-checkpoint event
+that has a non-zero <code>prev</code>; a compaction that drops events after the latest checkpoint; and a compaction whose retained
+events differ from the stored ones.</p>
+<blockquote>
+<p><strong>Superseded in part (2026-12-18, section 15).</strong> Item events no longer form a chain inside one object, so 14.1 and 14.2
+apply as follows: <code>op_id</code> becomes <code>op_ids</code> in the item event (15.2); checkpoints and compaction apply to the
+<strong>compartment header's owner policy chain and the root only</strong>; the item checks in 14.3 are replaced by 15.7.</p>
+</blockquote>
+<h2 id="15-per-item-objects-normative-phase-3-design">15. Per-item objects: normative Phase 3 design</h2>
+<p><strong>Status: approved design (2026-12-18, <a href="/docs/item-objects/">item-objects.md</a> D-24 to D-30); nothing here is implemented.</strong>
+It replaces the per-compartment record of 11.1 to 11.3 and 12.4 to 12.6 for hosted use and for format version 3. The
+rationale, cost and acceptance cases (PI-1 to PI-52) are in item-objects.md. Where this section and an earlier one differ,
+this section governs. Version 1 and 2 files remain readable and migrate as in 15.6.</p>
+<h3 id="151-objects">15.1 Objects</h3>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Object</th>
+<th>Id</th>
+<th>Holds</th>
+<th>Written by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Root</td>
+<td><code>root</code></td>
+<td>As 12.4, except that the manifest lists <code>{compartment_id, policy_generation}</code> only, never items</td>
+<td>Owner</td>
+</tr>
+<tr>
+<td>Compartment header</td>
+<td><code>compartment.&lt;compartment_uuid&gt;</code></td>
+<td><code>compartment_id</code>, <code>policy_generation</code>, <code>slots</code>, <code>retired_slots</code>, owner wrap, <code>ladder</code>, the sealed content (policy statement of 12.4, compartment name and description, <code>cutover</code> lists), and the <strong>owner policy chain</strong></td>
+<td>Owner</td>
+</tr>
+<tr>
+<td>Item</td>
+<td><code>item.&lt;compartment_uuid&gt;.&lt;item_id&gt;</code>, <code>item_id</code> 16 random bytes as 32 lowercase hex characters</td>
+<td>One item event (15.2)</td>
+<td>Owner or a collaborator holding an active slot</td>
+</tr>
+</tbody>
+</table>
+<p>The compartment DEK, the slots, the owner wrap and the policy statement are as in 11.1, 11.2 and 12.4, now held in the
+header. The owner policy chain contains only owner-signed events: <code>private_record_created</code>,
+<code>private_recipient_enrolled</code>, <code>private_recipient_revoked</code>, <code>private_compartment_renamed</code>, <code>rekey_started</code> (15.3) and
+<code>private_checkpoint</code> (14.2, which applies to this chain and to the root). Collaborators never write the header. The
+compartment name is changed by the owner only (D-1). The JSON of every object is in 15.9.</p>
+<h3 id="152-item-event">15.2 Item event</h3>
+<pre><code>event = { item_id: 16 B, seq: u64, time: i64, prev: 32 B, policy_generation: u32, owner_epoch: u32,
+          base_seq: u64, kind: &quot;put&quot; | &quot;tombstone&quot; | &quot;rekey&quot;, op_ids: [16 B] (0 to 32),
+          body_sha256: 32 B, nonce: 24 B, ciphertext: bytes, signer_fingerprint: 16 B, signature: 3309 B }
+signed bytes = enc(&quot;foreversafe/v3/item-event&quot;, vault_id, compartment_id, item_id, u64(seq), i64(time), prev,
+                   u32(policy_generation), u32(owner_epoch), u64(base_seq), kind, enc(op_ids...),
+                   body_sha256, signer_fingerprint)
+body_sha256  = SHA-256(nonce || ciphertext)      (SHA-256 of the empty string when both are empty)
+signature    = ML-DSA-65, context &quot;foreversafe/v3/audit&quot;
+event_hash   = SHA-256(enc(signed bytes, signature))
+</code></pre>
+<ul>
+<li><code>seq</code> is 1 for the first event, with <code>prev</code> 32 zero bytes; every later event is <code>seq</code> plus one and <code>prev</code> is the
+previous <code>event_hash</code>. <strong><code>seq</code> is the object's service <code>version</code>.</strong> In JSON <code>seq</code> is at most 2^53 - 1 (section 2), which
+is the only limit on the number of versions of an item. <code>base_seq</code> is the version the author's change was based on and
+is an author's claim (item-objects.md section 5); for a first event it is 0.</li>
+<li><code>body_sha256</code> is a field of the event, so the service can check it against the submitted body without decrypting
+(<code>body_hash_mismatch</code>), and the signature then covers the body through it.</li>
+<li><code>kind = tombstone</code> has an empty <code>nonce</code> and <code>ciphertext</code> and is verified by signature and position alone. A
+<strong>tombstone is carried to a new generation by an owner-signed <code>kind = rekey</code> event with an empty body</strong>, which means
+&quot;the tombstone, re-attested&quot;; so after resealing no item of any kind remains at an old generation.
+<code>kind = rekey</code> with a body is owner-signed only and reseals the <strong>unchanged</strong> plaintext of a live item under a newer
+DEK. Other kinds are rejected. <strong>Transitions:</strong> a first event is a <code>put</code>; an empty <code>rekey</code> is valid only after a
+<code>tombstone</code> or an empty <code>rekey</code>;
+a <code>rekey</code> with a body only after a <code>put</code> or a <code>rekey</code> with a body; a <code>put</code> may follow anything. The service checks the
+stored event's kind (<code>invalid_transition</code>) and a client checks it when it holds the predecessor; if it cannot, the
+transition is shown as <code>unverified rekey</code>.</li>
+<li><strong>Generation never decreases</strong> along an item's events.</li>
+<li><code>op_ids</code> are the client's operation ids folded into this write; each is 16 random bytes. A repeated id within one
+event is rejected.</li>
+<li><strong>Ciphertext:</strong> XChaCha20-Poly1305 under the DEK of <code>policy_generation</code>, a fresh <code>crypto/rand</code> nonce,
+<code>AAD = enc(&quot;foreversafe/v3/item&quot;, vault_id, compartment_id, item_id, u64(seq), u32(policy_generation))</code>. At most
+2 MiB. The plaintext is strict JSON <code>{version: &quot;3&quot;, name, kind, mime, value, created, modified}</code>, padded to a multiple of
+4 KiB as in section 5 with zeroed padding. Item names are <strong>not unique</strong> (D-26).</li>
+<li>JSON field names, the length rules of section 2 and the strict parser of section 2 apply. A body with an unknown field,
+a wrong length or a <code>kind</code> not listed is rejected. Version validation is <strong>per object format</strong>: section 2's &quot;any
+<code>version</code> other than <code>1</code>&quot; applies to v1 files only; <code>foreversafe-vault</code> accepts 1, 2 and 3, and <code>foreversafe-item</code> and
+<code>foreversafe-compartment</code> accept 3.</li>
+</ul>
+<h3 id="153-header-additions">15.3 Header additions</h3>
+<ul>
+<li><strong>Ladder.</strong> <code>ladder[g]</code> is <code>XChaCha20-Poly1305(DEK_g)</code> under <code>DEK_{g+1}</code> with a fresh nonce and
+<code>AAD = enc(&quot;foreversafe/v3/ladder&quot;, vault_id, compartment_id, u32(g))</code>, for every past generation still needed. A holder
+unwraps the current DEK from its slot and derives earlier ones through the ladder.</li>
+<li><strong>Cutover list.</strong> <code>cutover[g] = [(item_id, seq, event_hash, flag)]</code>, sorted by <code>item_id</code>, for every item (tombstones
+included) at the moment of the rotation out of generation <code>g</code>; <code>flag</code> is <code>u8</code> 1 when the owner client had never seen
+the item (<code>not_previously_seen</code>), else 0. It is sealed in the header's content and owner-signed:
+<code>enc(&quot;foreversafe/v3/cutover&quot;, vault_id, compartment_id, u32(g), u32(owner_epoch), enc(entries...))</code> where each entry is
+<code>enc(item_id, u64(seq), event_hash, u8(flag))</code>, ML-DSA-65, context <code>foreversafe/v3/policy</code>, so a forged flag fails the
+signature. The header keeps <code>cutover[g]</code> while <strong>any item, live or tombstoned,</strong> is still below generation <code>g + 1</code>;
+resealing (15.2) carries tombstones forward, so the commit that completes it may drop <code>cutover[g]</code>. Dropping is a
+header write like any other, so it appends a <code>private_checkpoint</code> committing the new sealed content. At most <strong>four</strong>
+cutover lists are retained: a fifth rotation is refused (by the owner client, and by the header size limit) until
+earlier resealing has completed.</li>
+<li><strong><code>rekey_started</code></strong> is an owner event with payload <code>enc(u32(from_generation), SHA-256(signed cutover bytes))</code>.</li>
+<li><strong>Policy chain events.</strong> Only the owner signs the header chain. The signed bytes are
+<code>enc(&quot;foreversafe/v3/header-event&quot;, vault_id, compartment_id, u64(seq), i64(time), prev, type, u32(policy_generation), u32(owner_epoch), content_sha256, payload, signer_fingerprint)</code>, ML-DSA-65, context <code>foreversafe/v3/audit</code>, and the
+event hash is <code>SHA-256(enc(message, signature))</code>. The type and the vault and compartment ids are signed.
+<code>content_sha256</code> is <code>SHA-256(nonce || ciphertext)</code> of the sealed content when the event was written, so the latest
+event pins the header's content. <code>private_record_created</code> is the first and only the first event, takes no payload and
+starts at generation 1 or above. <code>private_recipient_enrolled</code> keeps the generation. <code>private_compartment_renamed</code> keeps
+it and takes <strong>no payload</strong> (the name is in the sealed content). <code>private_checkpoint</code> (14.2) keeps it and must describe
+the chain before it. <strong>A generation raise is always paired with <code>rekey_started</code></strong>: either <code>rekey_started</code> alone raises
+the generation by one and names the generation it leaves, or a <code>private_recipient_revoked</code> raises it by one and is
+immediately followed by a <code>rekey_started</code> at the same generation, naming the one left. The header's generation, owner
+epoch and sealed content must equal those of the last event; its slots and retired slots must equal the fold of the
+chain, with each key's authorised range (<code>added_generation &lt;= g &lt; retired_generation</code>) taken from the events'
+generations.</li>
+<li>A rotation commit is conditional on <code>expectedChangeSeq</code> and <code>expectedEpoch</code> (<a href="/docs/hosted-api/#74-multi-object-commit">hosted-api.md 7.4</a>).</li>
+</ul>
+<h3 id="154-client-verification-of-an-item">15.4 Client verification of an item</h3>
+<p>A client MUST, before showing or writing an item and again after any fetch that changes it:</p>
+<ol>
+<li>Parse strictly, apply the limits, check that <code>item_id</code> and the compartment id match the object id, and check that
+<code>body_sha256</code> equals <code>SHA-256(nonce || ciphertext)</code> of the body supplied. Do this before trusting anything else, so a
+body substituted under another signer's event is refused.</li>
+<li>Verify the header by 12.5 steps 1 to 4 (the policy chain now contains only owner events), <strong>and compare its policy
+chain head with the saved head for that compartment</strong> (rollback and fork, as 12.5 step 5; the saved header head is
+persisted separately from item heads). A header below the saved head is refused, so a replayed pre-revocation header
+cannot make a removed key look active. Check <code>policy_generation</code> does not exceed the header's.</li>
+<li>Check the signer was an active slot at <code>policy_generation</code> by the slot fold, or is the owner key of <code>owner_epoch</code>
+(<code>rekey</code> needs the owner), and verify the signature. Owner-signed <strong>new heads</strong> obey 13.3; a previously verified
+event is not re-judged by the epoch rule; a new head signed at an older owner epoch is accepted only if a retained
+cutover entry lists it or it is an ancestor of one.</li>
+<li><strong>Cutover.</strong> If the header's generation exceeds the event's, the event is valid only if a retained <code>cutover[g]</code> lists
+its <code>(item_id, seq, event_hash)</code>, or it is an ancestor of a listed entry, <strong>or an ancestor, proved by the <code>prev</code>
+links, of an owner-signed <code>rekey</code> that is itself valid at the header's current generation</strong>. Only the owner vouches
+for history this way: an ancestor of a collaborator's current-generation event does not count, so an active
+collaborator cannot launder an event signed by a removed key. The last case lets a client verify old events after the
+cutover list has been dropped. A <em>new</em> event at an older generation that is none of these is refused.</li>
+<li>Compare with the saved head: the same <code>seq</code> with a different hash is a <strong>fork</strong>; a lower <code>seq</code> is a <strong>rollback</strong>;
+<code>seq</code> plus one with <code>prev</code> equal to the head hash <strong>extends</strong>. A larger jump is never accepted on signatures alone:
+the client proves every link by fetching intermediate versions; if they are unavailable the item is <code>unverified jump</code>
+until acknowledged or covered by a cutover.</li>
+<li>If the event has a body, decrypt it with the DEK of the event's generation (via the ladder) and check the AAD. A
+tombstone, and a <code>rekey</code> with an empty body, have nothing to decrypt and are verified by steps 1 to 5. A <code>rekey</code> with
+a body must decrypt to the <strong>same plaintext</strong> as its predecessor, which the client checks when it can read the
+predecessor; if it cannot, the transition is marked <code>unverified rekey</code> and is <strong>not</strong> treated as a silent resealing
+for notices (item-objects.md section 5). Persist the new head, then show the item.</li>
+</ol>
+<h3 id="155-service-checks-on-an-item-write">15.5 Service checks on an item write</h3>
+<p>Under the compartment lock and after authorisation (D-16), using public data only: strict body, limits and ids;
+<code>seq</code> equals the stored <code>seq</code> plus one and <code>prev</code> equals the stored <code>event_hash</code> (<code>seq</code> 1 and a zero <code>prev</code> for a
+create); <code>If-Match</code> equals the stored version; <code>policy_generation</code> equals the header's, else <code>stale_policy</code>; the
+signer is an active slot of the header or the current owner key; <code>rekey</code> and header writes are owner-signed; the
+signature verifies; the event's <code>body_sha256</code> equals <code>SHA-256(nonce || ciphertext)</code> of the submitted body (so a changed
+nonce or ciphertext is <code>body_hash_mismatch</code>) and tombstones and empty <code>rekey</code> events carry no body; the event's kind
+is a valid transition from the stored event's kind (15.2, <code>invalid_transition</code>). A header write that raises the
+generation is accepted only through <code>commitV1</code> with both <code>expectedChangeSeq</code> and <code>expectedEpoch</code>
+(<code>use_commit</code>, <code>precondition_missing</code>). The full mapping to
+responses is <a href="/docs/hosted-api/#6-service-side-checks-mapped-to-responses">hosted-api.md section 6</a>. The service never decrypts,
+unwraps, derives or holds a key.</p>
+<h3 id="156-fsv-layout-migration-and-import">15.6 <code>.fsv</code> layout, migration and import</h3>
+<ul>
+<li>A version 3 <code>.fsv</code> is the root plus, per compartment, its header and <code>items[]</code> holding the <strong>latest event</strong> of each item
+(tombstones included); the JSON is in 15.9. It is verified by the same code as a hosted client. A backup may add
+earlier events as an owner-only archive that is not importable as history. The 64 MiB file limit of section 2 applies to
+v1 and v2 only; a v3 file is limited to 512 MiB (<em>assumption</em>, to be confirmed by TASK-083 against browser memory). An
+export larger than that is written as <strong>bounded parts</strong>: the root and headers in the first part and the items in
+further parts, each at most 512 MiB and each carrying <code>&quot;part&quot;: {&quot;index&quot;: n, &quot;count&quot;: m, &quot;watermark&quot;: &quot;...&quot;, &quot;first_part_sha256&quot;: &quot;&lt;32 B&gt;&quot;}</code> with the same <code>vault_id</code> and watermark. A verifier or importer requires every part,
+checks the watermark and digest match, and verifies the assembled whole; a missing or mismatched part is an error.</li>
+<li><strong>Migration from 1, 1.1, 2 and the draft 3:</strong> after owner unlock each private record is split into item events at <code>seq</code> 1
+signed by the owner with a random <code>op_id</code>; per-item authorship from the old record chain is not carried over; the old
+compartment chain is kept in the header as <code>legacy_chain</code> with the limits recorded under TASK-073 and TASK-077; a failed
+migration leaves the stored bytes unchanged (11.4).
+As implemented (<code>MigrateToItemLayout</code>): flat v1 content first becomes the open <code>personal</code> compartment; each private
+record keeps its compartment id, its recipients (same slot indices and fingerprints, names taken from a signed policy
+or <code>slot-&lt;n&gt;</code>), its retired slots and its items (same ids, names, kinds, MIME types, values and created and modified
+times) in a new header and <code>seq</code> 1 events. Retired slots are re-enrolled and revoked in order before the items are
+written, so the new header carries the same recipients and the same retired indices; the DEK is new, so a retired
+recipient gains nothing. The generation follows the revocations replayed (1 plus one per retired slot), not the old
+record's counter, and the root manifest is updated to match. The old chain is kept verbatim in <code>legacy_chain</code>, trimmed
+to its newest 65,536 events if longer. A private compartment's name moves from the root content to its header. Each
+step is staged on a copy; the new vault replaces the old only after it verifies, reopens and every compartment reads
+back equal to its record. Item authorship and times of the old chain are not carried over (the events are signed by
+the owner at the migration time); a vault already in the item layout is left unchanged.</li>
+<li><strong>Import to a hosted vault</strong> always creates a <strong>fresh identity</strong>: a new <code>vault_id</code> and new compartment ids, a new header
+(new DEK, generation 1, no ladder or cutover, the current owner epoch) and items at <code>seq</code> 1 keeping their <code>item_id</code>. Ids
+are never reused, even if the service has no object under them, because devices may still hold heads for the old ones
+and a restart at <code>seq</code> 1 would look like a fork or rollback. History, sequence numbers and saved heads are not
+preserved. Putting a vault back under the same id after data loss is a service restore (hosted-api.md 11.2).</li>
+<li><strong>Export</strong> is taken at a watermark over <strong>everything it reads</strong>: the owner client records the versions of the root and
+every header and the <code>(restore_epoch, change_seq)</code> of each compartment, fetches the changed objects, then re-reads those
+versions and the feed from the watermark, and repeats until nothing has changed, so an export never mixes the states
+before and after a rotation or another multi-object commit.</li>
+</ul>
+<h3 id="157-required-vectors-and-negative-tests">15.7 Required vectors and negative tests</h3>
+<p>Deterministic vectors with fixed randomness, vault, compartment and item ids and timestamps pin the bytes of: an item
+event for each kind, a header with a ladder entry and a cutover list, and the signed messages. Negative tests cover
+(each with the PI case that states it in item-objects.md): a changed type, kind, <code>seq</code>, <code>prev</code>, generation, epoch, <code>base_seq</code>,
+<code>op_ids</code>, nonce or ciphertext (PI-28); a collaborator-signed <code>rekey</code> or header write; a signer that is retired or not yet
+enrolled; a successor at an old generation outside the cutover (PI-18); a multi-version jump with and without
+intermediate versions (PI-22, PI-29, PI-35); a fork and a rollback; an item replayed under another <code>seq</code>, item id,
+compartment, generation or vault (AAD); tombstone rules and tombstone-to-live transitions (PI-27, PI-37); overlapping
+rotations (PI-30); an old-epoch owner event (PI-31); a changed cutover entry or a forged <code>not_previously_seen</code>; a
+generation that decreases along a chain; duplicate and oversize <code>op_ids</code>; unknown fields and bad lengths; and v1, v2 and
+draft v3 migration, including failed and repeated migration.</p>
+<h3 id="158-what-this-supersedes">15.8 What this supersedes</h3>
+<table class="wds-table">
+<thead>
+<tr>
+<th>Section</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>11.1 to 11.3 (record, wrap, chain and scoped writes)</td>
+<td>Replaced for v3 by 15.1 to 15.4. The key hierarchy, the owner wrap and the slot rules stay</td>
+</tr>
+<tr>
+<td>12.4 (object model)</td>
+<td>Replaced by 15.1. The policy statement and the public slot authority stay, in the header</td>
+</tr>
+<tr>
+<td>12.5 (verification of a fetched record)</td>
+<td>Header steps 1 to 4 stay; steps 5 and 6 are replaced by 15.4</td>
+</tr>
+<tr>
+<td>12.6 (versions and service checks)</td>
+<td>Replaced by 15.5. Versions, idempotency, multi-object commit and delete stay, as amended in hosted-api.md</td>
+</tr>
+<tr>
+<td>12.9 (import and export)</td>
+<td>Replaced by 15.6</td>
+</tr>
+<tr>
+<td>12.11</td>
+<td>P-1, P-3, P-4 (unchanged), P-7, P-18 and P-20 are restated for items as PI-2, PI-12, PI-9, PI-10 and PI-28</td>
+</tr>
+<tr>
+<td>14.1, 14.2, 14.3</td>
+<td>Applied to the header policy chain and the root only; item checks replaced by 15.7</td>
+</tr>
+</tbody>
+</table>
+<h3 id="159-json-encodings">15.9 JSON encodings</h3>
+<p>All the rules of section 2 apply (base64url without padding, integers within 0..2^53-1, strict parsing, no unknown
+fields). A UUID or 128-bit id is carried as its 16 bytes in base64url; in an object id in an API path it is the lowercase
+UUID text or 32 lowercase hex characters, and the two forms must denote the same bytes. In every <code>enc(...)</code> the id is the
+16 raw bytes and the <code>kind</code> is its UTF-8 text.</p>
+<p><strong>Item object</strong> (the body of <code>item.&lt;c&gt;.&lt;i&gt;</code>):</p>
+<pre><code class="language-json">{ &quot;format&quot;: &quot;foreversafe-item&quot;, &quot;version&quot;: 3,
+  &quot;vault_id&quot;: &quot;&lt;16 B&gt;&quot;, &quot;compartment_id&quot;: &quot;&lt;16 B&gt;&quot;, &quot;item_id&quot;: &quot;&lt;16 B&gt;&quot;,
+  &quot;seq&quot;: 5, &quot;time&quot;: 1796999999, &quot;prev&quot;: &quot;&lt;32 B&gt;&quot;, &quot;policy_generation&quot;: 2, &quot;owner_epoch&quot;: 0,
+  &quot;base_seq&quot;: 3, &quot;kind&quot;: &quot;put&quot;, &quot;op_ids&quot;: [&quot;&lt;16 B&gt;&quot;],
+  &quot;body_sha256&quot;: &quot;&lt;32 B&gt;&quot;, &quot;nonce&quot;: &quot;&lt;24 B, empty for tombstone and empty rekey&gt;&quot;,
+  &quot;ciphertext&quot;: &quot;&lt;padded plaintext + 16 B tag, empty for tombstone and empty rekey&gt;&quot;,
+  &quot;signer_fingerprint&quot;: &quot;&lt;16 B&gt;&quot;, &quot;signature&quot;: &quot;&lt;3309 B&gt;&quot; }
+</code></pre>
+<p><strong>Compartment header</strong> (the body of <code>compartment.&lt;c&gt;</code>):</p>
+<pre><code class="language-json">{ &quot;format&quot;: &quot;foreversafe-compartment&quot;, &quot;version&quot;: 3,
+  &quot;vault_id&quot;: &quot;&lt;16 B&gt;&quot;, &quot;compartment_id&quot;: &quot;&lt;16 B&gt;&quot;, &quot;policy_generation&quot;: 2, &quot;owner_epoch&quot;: 0,
+  &quot;slots&quot;: [], &quot;retired_slots&quot;: [], &quot;owner_wrap&quot;: {},
+  &quot;ladder&quot;: [ { &quot;generation&quot;: 1, &quot;nonce&quot;: &quot;&lt;24 B&gt;&quot;, &quot;ciphertext&quot;: &quot;&lt;32 B + 16 B tag&gt;&quot; } ],
+  &quot;content&quot;: { &quot;nonce&quot;: &quot;&lt;24 B&gt;&quot;, &quot;ciphertext&quot;: &quot;&lt;padded sealed content + 16 B tag&gt;&quot; },
+  &quot;audit&quot;: [],
+  &quot;legacy_chain&quot;: [] }
+</code></pre>
+<p><code>slots</code>, <code>retired_slots</code> and <code>owner_wrap</code> are the objects of 11.2 and 12.4. <code>audit</code> is the owner policy chain, with the
+event message of 15.3 and the event types of 15.1. <code>legacy_chain</code> is present only in a migrated header: the old
+compartment chain of the v1, v2 or draft v3 record, kept verbatim and verified only under the legacy rules (it
+authenticates nothing under v3 and the service never reads it). The sealed content is strict JSON
+<code>{&quot;version&quot;: &quot;3&quot;, &quot;name&quot;, &quot;description&quot;, &quot;policy&quot;: &lt;12.4&gt;, &quot;cutovers&quot;: [ { &quot;generation&quot;: g, &quot;owner_epoch&quot;: e, &quot;entries&quot;: [ { &quot;item_id&quot;, &quot;seq&quot;, &quot;event_hash&quot;, &quot;flag&quot; } ], &quot;signature&quot;: &quot;&lt;3309 B&gt;&quot; } ] }</code>, padded to 4 KiB, sealed
+under the current DEK with <code>AAD = enc(&quot;foreversafe/v3/header&quot;, vault_id, compartment_id, u32(policy_generation))</code>. The
+service never needs the cutover lists: it enforces the generation of each write from <code>policy_generation</code> and the slot
+state it folds from the public chain, so sealing them is not circular. Clients verify the cutover signature of 15.3.</p>
+<p><strong>Version 3 <code>.fsv</code>:</strong></p>
+<pre><code class="language-json">{ &quot;format&quot;: &quot;foreversafe-vault&quot;, &quot;version&quot;: 3, &quot;vault_id&quot;: &quot;&lt;16 B&gt;&quot;, &quot;created&quot;: 1796999999,
+  &quot;owner&quot;: {}, &quot;recovery&quot;: {}, &quot;content&quot;: {}, &quot;audit&quot;: [],
+  &quot;compartments&quot;: [ { &quot;header&quot;: {}, &quot;items&quot;: [] } ] }
+</code></pre>
+<p>with <code>owner</code>, <code>recovery</code>, <code>content</code> (carrying the manifest of 15.1) and <code>audit</code> as in sections 4 and 12.4. Vectors for
+every object above are pinned by TASK-081 and TASK-083.</p>
+<p>Item names in the item layout are not unique. Clients may display duplicate names but MUST identify items by their
+random item ID and compartment ID, and MUST warn the user before an action when duplicate names make name-only
+selection ambiguous.</p>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>

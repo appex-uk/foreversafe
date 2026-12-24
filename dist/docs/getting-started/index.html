@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Getting started — Documentation — ForeverSafe</title>
+  <script src="/wds/theme-init.js"></script>
+  <link rel="stylesheet" href="/wds/wds.css"><link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/wds/wds.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="wds-skip-link" href="#main">Skip to main content</a>
+  <div class="wds-app-shell website-shell">
+    <nav class="wds-navbar website-navbar" aria-label="Primary navigation">
+      <button type="button" class="wds-sidenav-toggle wds-btn wds-btn--ghost wds-btn--icon" data-wds-nav-toggle aria-label="Toggle navigation"><wds-icon name="menu"></wds-icon></button>
+      <a class="wds-navbar-brand website-brand" href="/"><img class="website-brand-mark" src="/foreversafe.svg" alt="" width="36" height="36">ForeverSafe</a>
+      <div class="wds-navbar-spacer"></div>
+      <div class="website-nav-links"><a href="/product/">Product</a><a href="/downloads/">Downloads</a><a href="/docs/" aria-current="page">Docs</a><a href="/security/">Security</a></div>
+      <button type="button" class="wds-btn wds-btn--ghost wds-btn--icon" data-theme-toggle aria-label="Toggle theme"><wds-icon name="settings"></wds-icon></button>
+    </nav>
+    <aside class="wds-sidenav website-sidenav" aria-label="Mobile navigation">
+      <a class="wds-sidenav-link" href="/"><wds-icon name="home" size="15"></wds-icon>Home</a><a class="wds-sidenav-link" href="/docs/"><wds-icon name="file" size="15"></wds-icon>Docs</a><a class="wds-sidenav-link" href="/security/"><wds-icon name="info" size="15"></wds-icon>Security</a>
+    </aside>
+    <main class="wds-app-main website-main" id="main">
+      <article class="website-page website-markdown">
+        <p><a href="/docs/">Documentation</a></p>
+        
+        <h1 id="getting-started">Getting started</h1>
+<p>ForeverSafe keeps encrypted passwords, notes and documents in a vault on your device. You unlock your vault with
+an <strong>owner key file and its passphrase</strong>. You can optionally nominate trusted recovery contacts as a backup.</p>
+<blockquote>
+<p><strong>Before you begin:</strong> ForeverSafe is in user acceptance testing and has not been independently security audited.
+Use test data while evaluating it. Keep independent copies of important information.</p>
+</blockquote>
+<h2 id="open-the-app">Open the app</h2>
+<p>Use the desktop build supplied for your computer:</p>
+<ul>
+<li><strong>macOS:</strong> open the supplied ForeverSafe app.</li>
+<li><strong>Windows:</strong> run the supplied Windows x64 executable on a 64-bit Intel or AMD PC. It requires Microsoft Edge
+WebView2 Runtime; if missing, the app may offer to download and install it. An internet connection may be needed.</li>
+</ul>
+<p>These are UAT builds, not signed production installers or a published release. Your operating system may warn that a
+build is unsigned. Obtain it through a source you trust and follow your organisation's security policy. Production
+releases must provide platform signing and published verification hashes as described in
+<a href="/docs/release-security/">Release and update security</a>.</p>
+<p>The desktop app does not need a separate application server. A local browser version is also available for developers;
+see Development (not published on this site). Your desktop app and browser have separate local storage: use a vault
+file to move a vault between them.</p>
+<h2 id="create-your-first-vault">Create your first vault</h2>
+<p>The create screen lets you name your vault and choose an owner passphrase. This example uses a fictional vault.</p>
+<p><img src="/create-vault-screenshot.png" alt="Create vault screen showing the name, recovery contact option and owner passphrase fields"></p>
+<ol>
+<li>Select <strong>Create vault</strong>, enter a name, and choose a long, unique owner passphrase of at least 12 characters.
+The name is a label on this device, not part of the vault file.</li>
+<li>Leave <strong>Use recovery contacts</strong> unchecked for now, or configure them as described in the
+<a href="/docs/user-guide/#recovery-contacts">user guide</a>. You can add them later.</li>
+<li>Optionally select <strong>Keep the owner key file in this browser</strong>. It is protected by your passphrase, but someone who
+copies the device's profile may obtain both the vault and key file and attempt to guess that passphrase. An
+independent key-file backup is still essential.</li>
+<li>Select <strong>Create vault</strong>. Select <strong>Download owner key file</strong> and <strong>Download vault file</strong>, and verify that both files
+were actually saved. Store backup copies safely, preferably in separate locations. Keep the passphrase safe too.</li>
+<li>Select <strong>Open the vault</strong>, then <strong>Add item</strong> to try adding a password, note or document. Download a fresh vault
+backup when prompted after changes.</li>
+</ol>
+<p><img src="/app-screenshot.png" alt="An unlocked example vault showing the Add item button and a list of example items"></p>
+<p><strong>Without recovery contacts, losing either the owner key file or its passphrase makes the vault permanently
+inaccessible.</strong> There is no password reset service. If recovery contacts are configured, recovery instead requires
+the vault file and enough of those contacts.</p>
+<h2 id="open-it-again">Open it again</h2>
+<p>On <strong>Vaults</strong>, select <strong>Open</strong>. If your owner key is stored in this browser, it is selected automatically; choose
+<strong>Choose another key file</strong> to use a different file. Otherwise, choose your owner key file. Enter its passphrase.
+To use a backup on another device or after local data was cleared, choose <strong>Import vault file</strong> first.</p>
+<p>Local browser or WebView storage can be cleared or lost, even when persistent storage is requested. Keep a current
+<code>.fsv</code> vault backup and the matching owner key file and passphrase somewhere safe. The
+<a href="/docs/user-guide/#backups-and-moving-a-vault">user guide</a> explains what to do when a save fails or an older copy is
+detected.</p>
+
+      </article>
+      <footer class="website-footer"><span>ForeverSafe</span><nav aria-label="Footer"><a href="/docs/">Documentation</a><a href="/security/">Security</a></nav></footer>
+    </main>
+  </div>
+</body>
+</html>
