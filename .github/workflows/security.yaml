@@ -2,9 +2,9 @@ name: Security checks
 
 on:
   pull_request:
-    branches: [main]
+    branches: [master]
   push:
-    branches: [main]
+    branches: [master]
   schedule:
     - cron: "23 7 * * 1"
   workflow_dispatch:
