@@ -11,7 +11,7 @@ jobs:
 
       - name: Start app
         run: |
-          export FOREVERSAFE_POSTGRES_PASSWORD="$(openssl rand -hex 32)
+          export FOREVERSAFE_POSTGRES_PASSWORD="$(openssl rand -hex 32)"
           docker compose up -d --wait
 
       - name: ZAP Baseline Scan
