@@ -23,7 +23,7 @@ endif
 # wasm builds the browser module and the matching Go runtime shim into $(WEB)/.
 wasm:
 	mkdir -p $(WEB)
-	GOOS=js GOARCH=wasm $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o $(WEB)/foreversafe.wasm ./cmd/foreversafe-wasm
+	GOOS=js GOARCH=wasm $(GO) build -trimpath -buildvcs=false -ldflags="$(LDFLAGS)" -o $(WEB)/foreversafe.wasm ./cmd/foreversafe-wasm
 	cp "$$($(GO) env GOROOT)/lib/wasm/wasm_exec.js" $(WEB)/wasm_exec.js
 
 # wds verifies the canonical WDS files in web/wds against wds.manifest.

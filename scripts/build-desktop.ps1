@@ -21,7 +21,7 @@ $wails = Join-Path $gopath "bin\wails.exe"
 Write-Host "Building ForeverSafe WebAssembly module..."
 $env:GOOS = "js"
 $env:GOARCH = "wasm"
-& $go build -trimpath -ldflags "-s -w" -o (Join-Path $web "foreversafe.wasm") ".\cmd\foreversafe-wasm"
+& $go build -trimpath -buildvcs=false -ldflags "-s -w" -o (Join-Path $web "foreversafe.wasm") ".\cmd\foreversafe-wasm"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Remove-Item Env:GOOS -ErrorAction SilentlyContinue
 Remove-Item Env:GOARCH -ErrorAction SilentlyContinue

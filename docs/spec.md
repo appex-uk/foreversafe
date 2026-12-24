@@ -823,6 +823,18 @@ regression test verifies the acknowledgement wording and rejects the previous fa
 - **Verification:** `actionlint -color .github/workflows/zap-baseline.yaml`; Bash syntax check of the start-app script; `git diff --check`.
 - **Evidence:** 2026-12-24: `actionlint -color .github/workflows/zap-baseline.yaml`, Git Bash syntax check, exported-password behavior check and `git diff --check` passed. ShellCheck is not installed locally; the reported SC2155 pattern is eliminated by separating assignment and export.
 
+### TASK-132: Make generated WASM independent of Git metadata
+- **Status:** complete
+- **Depends on:** none
+- **Purpose:** Ensure clean CI builds and local builds produce the same checked-in WebAssembly asset instead of embedding checkout-specific VCS metadata.
+- **Deliverables:** VCS-metadata-free WASM build flags in the Make and Windows build paths, plus regenerated WASM and integrity pin.
+- **Acceptance criteria:**
+  - [x] The Make and Windows web build paths explicitly disable embedded VCS metadata for WASM.
+  - [x] Repeated local web builds leave generated assets unchanged after the first build, and the WASM hash matches its page pin.
+  - [x] Release-pin verification passes.
+- **Verification:** Run `scripts/build-desktop.ps1 -WebOnly` twice and compare WASM hashes; `make verify-release`; `git -c core.whitespace=cr-at-eol diff --check`.
+- **Evidence:** 2026-12-24: On Windows/amd64 with Go 1.27.5, two web builds produced identical WASM bytes (`CBE8F26A...88EE0D4`) and matching pins. `make verify-release` passed. Builds with default VCS stamping produced different bytes; CI's Ubuntu run was not available to execute locally.
+
 ## Carried-over tasks from earlier phases
 
 ### TASK-014: Windows file locking
@@ -847,6 +859,8 @@ regression test verifies the acknowledgement wording and rejects the previous fa
   after vulnerability scanning found reachable advisories; keep provenance separate from source-executing build steps.
 - 2026-12-24: Keep the generated ZAP database password exported for Compose, with assignment separated from export
   to satisfy ShellCheck SC2155.
+- 2026-12-24: Disable Go VCS stamping for generated WASM so commit metadata does not make the checked-in bundle
+  perpetually stale in clean CI checkouts.
 
 ## Risks and open questions
 
@@ -864,6 +878,6 @@ regression test verifies the acknowledgement wording and rejects the previous fa
 
 ## Progress
 
-- **Current task:** TASK-131 complete.
+- **Current task:** TASK-132 complete.
 - **Next task:** TASK-127 — detail private-compartment activity.
 - **Last updated:** 2026-12-24
