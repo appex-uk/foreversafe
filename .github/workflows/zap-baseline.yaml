@@ -1,5 +1,6 @@
 name: ZAP Baseline Scan
 on:
+  workflow_dispatch: # for testing
   pull_request:
     branches: [main]
 jobs:
@@ -18,7 +19,7 @@ jobs:
           rules_file_name: '.zap/rules.tsv'   # optional custom rules
           cmd_options: '-a'                    # include alpha passive rules
           fail_action: true                    # fail build on findings
-          
+
       - name: Upload Report
         if: always()
         uses: actions/upload-artifact@v4
