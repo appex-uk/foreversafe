@@ -1,6 +1,7 @@
 # ForeverSafe
 
 [![ZAP Baseline Scan](https://github.com/appex-uk/foreversafe/actions/workflows/zap-baseline.yaml/badge.svg)](https://github.com/appex-uk/foreversafe/actions/workflows/zap-baseline.yaml)
+[![Security checks](https://github.com/appex-uk/foreversafe/actions/workflows/security.yaml/badge.svg)](https://github.com/appex-uk/foreversafe/actions/workflows/security.yaml)
 
 ForeverSafe stores passwords, notes and documents in an encrypted, portable vault. You normally open it with
 your own passphrase-protected key file; optional recovery contacts provide a backup if that key or passphrase is lost.
