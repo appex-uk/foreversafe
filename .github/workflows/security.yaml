@@ -34,7 +34,7 @@ jobs:
           cache-dependency-path: go.sum
 
       - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
       - name: Scan Go code and dependencies for known vulnerabilities
         run: govulncheck ./...
