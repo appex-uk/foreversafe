@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/auth0/go-jwt-middleware/v2 v2.3.2
-	github.com/getkin/kin-openapi v0.153.0
+	github.com/getkin/kin-openapi v0.154.0
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.9.2
 	github.com/oapi-codegen/runtime v1.10.0
