@@ -30,14 +30,14 @@ server only: it stores nothing, has no write endpoints and never sees a vault, k
 runs in the browser. Its design follows the <code>lws</code> static server: content confined with <code>os.Root</code>, no directory
 listings, no dotfiles, GET and HEAD only, timeouts and graceful shutdown, using the standard library alone.
 For a complete option and persistence reference, see <a href="/docs/configuration/">Configuration and deployment</a>.</p>
-<pre><code>make web       # builds web/foreversafe.wasm, copies wasm_exec.js, vendors third_party/wds into web/wds and pins everything
+<pre><code>make web       # builds web/foreversafe.wasm, copies wasm_exec.js and pins the assets
 make run       # make web, then serves ./web on http://127.0.0.1:8080/
+make run ADDR=127.0.0.1:8081  # use a different local port, e.g. to avoid a Burp proxy-listener conflict
 </code></pre>
-<p>The web build uses the checked-in <code>third_party/wds</code> snapshot. <code>wds.version</code> records the canonical revision and
-<code>wds.manifest</code> records the snapshot file hashes. Never edit <code>third_party/wds</code> or <code>web/wds</code> directly. To intentionally
-update the snapshot, change the canonical checkout and run
-<code>make wds-update WDS_CANONICAL=/explicit/path/to/wds</code>; review the resulting <code>third_party/wds</code>, <code>wds.manifest</code> and
-<code>wds.version</code> changes before use.</p>
+<p><code>web/wds</code> is the canonical Web Design System source for both the application and the product website. <code>wds.manifest</code>
+records its file hashes. After intentionally changing WDS files, run <code>make wds-update</code> to review and update the
+manifest, then <code>make web</code> to refresh the application integrity pins. The website build copies these same canonical
+files into its generated output.</p>
 <h2 id="hosted-service">Hosted service</h2>
 <p><code>foreversafe-hosted</code> is the hosted API process. It requires explicit PostgreSQL and identity configuration:</p>
 <pre><code class="language-sh">bin/foreversafe-hosted \

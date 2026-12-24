@@ -229,7 +229,7 @@ no one-contact intermediate vault is written.</p>
                                      aad = enc(&quot;foreversafe/v1/content&quot;, vault_id))
 padded_plaintext = u32 json_length (big-endian) || json || zero bytes, total length rounded up to a multiple of 4096
 </code></pre>
-<p>Current plaintext JSON (outer file <code>version</code> remains the integer <code>1</code>):</p>
+<p>Base compartment plaintext JSON (outer file <code>version</code> remains the integer <code>1</code>; detailed history uses <code>1.2</code> below):</p>
 <pre><code class="language-json">{
   &quot;version&quot;: &quot;1.1&quot;,
   &quot;contacts&quot;: [
@@ -254,6 +254,17 @@ the client places those items in a new <code>personal</code> compartment, append
 the upgraded content. It retains item IDs, values, kinds, MIME types, timestamps and contacts. Older clients reject
 the new content or new audit event types. Old backups remain usable and are migrated again when restored; the format
 does not prevent use of an offline old copy.</p>
+<p>For new owner changes to open compartments, content version <code>1.2</code> adds an encrypted <code>audit_details</code> array to the
+compartment content. Each entry refers to an owner-chain sequence and contains an action and the relevant item and
+compartment UUIDs and names, item kind, and, for renames and moves, the prior name or destination. It never contains
+item values. Detail is recorded at the time of the change, remains after deletion or rename, and is checked against
+the corresponding root event. Earlier events lack details unless they were actually recorded. The signed content
+hash commits to the current encrypted detail array. Older clients that do not support version <code>1.2</code> cannot open
+updated vaults; existing backups are unchanged. This does not add detail to private-compartment chains.</p>
+<p>For example, <code>{&quot;seq&quot;: 7, &quot;action&quot;: &quot;item_moved&quot;, &quot;item_id&quot;: &quot;&lt;UUID-v4&gt;&quot;, &quot;item_name&quot;: &quot;account&quot;, &quot;kind&quot;: &quot;password&quot;, &quot;compartment_id&quot;: &quot;&lt;UUID-v4&gt;&quot;, &quot;compartment_name&quot;: &quot;personal&quot;, &quot;destination_id&quot;: &quot;&lt;UUID-v4&gt;&quot;, &quot;destination_name&quot;: &quot;work&quot;}</code> records a move. Other actions are <code>item_created</code>,
+<code>item_updated</code>, <code>item_removed</code>, <code>item_renamed</code>, <code>compartment_created</code> and <code>compartment_renamed</code>; rename entries
+include <code>previous_name</code>. Details are ordered by unique sequence and must agree with the signed root event's type and,
+where present, compartment IDs.</p>
 <p>The padded length is visible: five contacts' 1184-byte public keys alone fill three buckets (12288 bytes), so
 expect a vault with a handful of contacts to start at about 38 KB on disk.</p>
 <p>Padding hides exact size to 4 KiB granularity only. Whole-vault sealing keeps v1 simple; per-item sealing is a

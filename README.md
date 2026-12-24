@@ -40,10 +40,9 @@ The interface is HTML and JavaScript with a Go WebAssembly worker; Wails wraps t
 The CLI uses the Go vault libraries directly. Vaults in the web and desktop interfaces are stored in the local
 browser or WebView profile; a local static server can serve the web interface without storing vaults.
 
-The project requires the Go version in [go.mod](go.mod). To refresh the vendored Web Design System, provide its
-canonical repository at `../wds`, or set `WDS_SRC`. On Windows, `make web` and `make run` can reuse the committed
-`web/wds` bundle when the canonical checkout is unavailable; its manifest is verified before use. To build and serve
-locally:
+The project requires the Go version in [go.mod](go.mod). The canonical Web Design System for the application and
+website lives in `web/wds`; `wds.manifest` verifies its contents. To intentionally update the manifest after changing
+those files, run `make wds-update`. To build and serve locally:
 
 ```sh
 make run

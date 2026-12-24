@@ -20,9 +20,8 @@ import (
 var update = flag.Bool("update", false, "rewrite wds.manifest from web/wds")
 
 const (
-	vendored = "../../web/wds" // the vendored copy
+	wds      = "../../web/wds"
 	manifest = "../../wds.manifest"
-	canon    = "../../../wds" // the canonical Web Design System repository
 )
 
 // hashTree returns "sha256  relative/path" for every file under dir, sorted.
@@ -48,10 +47,10 @@ func hashTree(t *testing.T, dir string) []string {
 	return lines
 }
 
-func TestVendoredWDSManifest(t *testing.T) {
-	got := hashTree(t, vendored)
+func TestWDSManifest(t *testing.T) {
+	got := hashTree(t, wds)
 	if len(got) == 0 {
-		t.Fatal("web/wds is empty: run `make wds`")
+		t.Fatal("web/wds is empty: restore the canonical Web Design System files")
 	}
 	if *update {
 		if err := os.WriteFile(manifest, []byte(strings.Join(got, "\n")+"\n"), 0o644); err != nil {
@@ -65,69 +64,13 @@ func TestVendoredWDSManifest(t *testing.T) {
 	}
 	wantLines := strings.Split(strings.TrimSpace(string(want)), "\n")
 	if !slices.Equal(got, wantLines) {
-		t.Fatalf("web/wds differs from wds.manifest. The vendored Web Design System must never be edited in place: "+
-			"fix it in the canonical repo and run `make wds`.\n got  %d files\n want %d files", len(got), len(wantLines))
+		t.Fatalf("web/wds differs from wds.manifest; review the change and run `make wds-update`.\n got %d files\n want %d files",
+			len(got), len(wantLines))
 	}
 }
 
-func TestCleanBuildWDSInputIsPinned(t *testing.T) {
-	lock, err := os.ReadFile("../../wds.version")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fields := map[string]string{}
-	for _, line := range strings.Split(strings.TrimSpace(string(lock)), "\n") {
-		key, value, ok := strings.Cut(line, "=")
-		if !ok {
-			t.Fatalf("invalid wds.version line %q", line)
-		}
-		fields[key] = value
-	}
-	for _, key := range []string{"revision", "snapshot_sha256"} {
-		if fields[key] == "" {
-			t.Fatalf("wds.version missing %q", key)
-		}
-	}
-	manifestData, err := os.ReadFile(manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	snapshot := fmt.Sprintf("%x", sha256.Sum256(manifestData))
-	if fields["snapshot_sha256"] != snapshot {
-		t.Fatalf("wds.version snapshot_sha256 = %s, want %s", fields["snapshot_sha256"], snapshot)
-	}
-	source := "../../third_party/wds"
-	if got, want := hashTree(t, source), hashTree(t, vendored); !slices.Equal(got, want) {
-		t.Fatal("clean-build WDS snapshot differs from the vendored web copy")
-	}
-}
-
-// When the canonical repository is next to this one, the vendored files must be exactly its files.
-func TestVendoredWDSMatchesCanonicalRepo(t *testing.T) {
-	if _, err := os.Stat(canon); err != nil {
-		t.Skip("canonical wds repository not found next to this one")
-	}
-	err := filepath.WalkDir(vendored, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		rel, _ := filepath.Rel(vendored, p)
-		a, _ := os.ReadFile(p)
-		b, err := os.ReadFile(filepath.Join(canon, rel))
-		if err != nil {
-			t.Errorf("%s is not in the canonical repo: %v", rel, err)
-		} else if !bytes.Equal(a, b) {
-			t.Errorf("%s differs from the canonical repo: run `make wds`", rel)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-// Nothing in the vendored runtime may need 'unsafe-inline' or 'unsafe-eval'.
-func TestVendoredWDSIsCSPSafe(t *testing.T) {
+// Nothing in the canonical runtime may need 'unsafe-inline' or 'unsafe-eval'.
+func TestWDSIsCSPSafe(t *testing.T) {
 	forbidden := map[string]*regexp.Regexp{
 		"a <style> element":           regexp.MustCompile(`<style[\s>]`),
 		"a style attribute in markup": regexp.MustCompile(`\sstyle\s*=`),
@@ -140,7 +83,7 @@ func TestVendoredWDSIsCSPSafe(t *testing.T) {
 		"an external URL in CSS":      regexp.MustCompile(`url\(\s*["']?https?:`),
 	}
 	files := 0
-	err := filepath.WalkDir(vendored, func(p string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(wds, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !(strings.HasSuffix(p, ".js") || strings.HasSuffix(p, ".css")) {
 			return err
 		}
@@ -274,7 +217,7 @@ type dialogInfo struct {
 
 func TestWDSComponentsUnderStrictCSP(t *testing.T) {
 	root := t.TempDir()
-	copyTree(t, vendored, filepath.Join(root, "wds"))
+	copyTree(t, wds, filepath.Join(root, "wds"))
 	for name, body := range map[string]string{"index.html": wdsPage, "page.js": pageJS, "legacy.html": legacyPage, "legacy.js": legacyJS} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)

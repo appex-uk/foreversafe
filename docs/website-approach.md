@@ -8,7 +8,7 @@ not a built or publicly hosted website.
 Use a separate, dependency-free static website in `website/` that is deployable to Cloudflare Pages:
 
 - plain HTML, CSS and JavaScript;
-- the checked-in WDS runtime in `third_party/wds` as the component source;
+- `web/wds` as the canonical WDS source for both the app and website;
 - a small repository build script that renders/organizes maintained Markdown documentation;
 - no React, Node framework, database or vault JavaScript runtime;
 - no hosted API, authentication or vault session in the marketing site;
@@ -31,8 +31,7 @@ The visual direction should feel modern and cloud-native while remaining clearly
 - no claims of production readiness, certification or independent audit.
 
 Use only WDS components and tokens. Reuse existing WDS buttons, badges, cards, navigation, tables and icons. Do not
-fork WDS or add ad-hoc colors, spacing or radii. If a marketing-specific variant is required, add it to the canonical
-WDS repository and docs gallery, then vendor the reviewed result.
+fork WDS or add ad-hoc colors, spacing or radii. If a marketing-specific variant is required, add it to the canonical WDS source under `web/wds` and docs gallery.
 
 ## Source of truth
 
@@ -69,8 +68,8 @@ website/
   dist/
 ```
 
-`website/dist/` is the only publishable build output. `website/wds/` must be generated or copied from
-`third_party/wds`, never edited directly.
+`website/dist/` is the only publishable build output. Its WDS assets are generated or copied from `web/wds`;
+`website/dist/wds/` must never be edited directly.
 
 Add a repository Make target:
 
@@ -229,7 +228,7 @@ TASK-114.
 
 Phase 1: local static build
 
-1. vendor WDS under `website/wds/` from `third_party/wds`;
+1. copy WDS from `web/wds` into generated website output;
 2. build a static HTML output;
 3. copy reviewed Markdown-rendered pages;
 4. generate navigation and documentation links;
@@ -249,7 +248,7 @@ Phase 2: authorized deployment
 
 Future maintainers update the website by editing source under `website/`, running `make website-check`, reviewing
 desktop/mobile and keyboard behavior, obtaining publication approval and promoting an approved static deployment.
-They should never edit `website/dist/`, `website/wds/` or `third_party/wds` as feature work.
+They should never edit `website/dist/` as feature work; edit canonical WDS assets only in `web/wds`.
 
 For an existing Cloudflare Pages project, retain the project settings, build command and output directory above.
 Use preview deployments for source review and the production/approved promotion path for public release. Verify headers,
@@ -278,7 +277,7 @@ Until the domain and authority exist, the site can be developed and smoke-tested
 Before TASK-113 implementation:
 
 - confirm every source link in this proposal resolves;
-- confirm WDS assets can be copied from `third_party/wds`;
+- confirm WDS assets can be copied from `web/wds`;
 - confirm no framework or hosted runtime is required;
 - confirm candidate/download behavior remains unavailable or UAT-labelled;
 - confirm all planned pages have a maintained source.

@@ -27,9 +27,9 @@ cp "$ROOT/website/_headers" "$OUT/_headers"
 cp "$ROOT/website/robots.txt" "$OUT/robots.txt"
 cp "$ROOT/foreversafe.svg" "$OUT/foreversafe.svg"
 
-cp "$ROOT/third_party/wds/wds.css" "$ROOT/third_party/wds/wds.js" "$ROOT/third_party/wds/theme-init.js" "$OUT/wds/"
-cp -R "$ROOT/third_party/wds/tokens" "$ROOT/third_party/wds/base" \
-  "$ROOT/third_party/wds/icons" "$ROOT/third_party/wds/components" "$OUT/wds/"
+cp "$ROOT/web/wds/wds.css" "$ROOT/web/wds/wds.js" "$ROOT/web/wds/theme-init.js" "$OUT/wds/"
+cp -R "$ROOT/web/wds/tokens" "$ROOT/web/wds/base" \
+  "$ROOT/web/wds/icons" "$ROOT/web/wds/components" "$OUT/wds/"
 
 find "$OUT/wds" -name .DS_Store -delete
 

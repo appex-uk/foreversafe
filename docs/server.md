@@ -7,16 +7,15 @@ listings, no dotfiles, GET and HEAD only, timeouts and graceful shutdown, using 
 For a complete option and persistence reference, see [Configuration and deployment](configuration.md).
 
 ```
-make web       # builds web/foreversafe.wasm, copies wasm_exec.js, vendors third_party/wds into web/wds and pins everything
+make web       # builds web/foreversafe.wasm, copies wasm_exec.js and pins the assets
 make run       # make web, then serves ./web on http://127.0.0.1:8080/
 make run ADDR=127.0.0.1:8081  # use a different local port, e.g. to avoid a Burp proxy-listener conflict
 ```
 
-The web build uses the checked-in `third_party/wds` snapshot. `wds.version` records the canonical revision and
-`wds.manifest` records the snapshot file hashes. Never edit `third_party/wds` or `web/wds` directly. To intentionally
-update the snapshot, change the canonical checkout and run
-`make wds-update WDS_CANONICAL=/explicit/path/to/wds`; review the resulting `third_party/wds`, `wds.manifest` and
-`wds.version` changes before use.
+`web/wds` is the canonical Web Design System source for both the application and the product website. `wds.manifest`
+records its file hashes. After intentionally changing WDS files, run `make wds-update` to review and update the
+manifest, then `make web` to refresh the application integrity pins. The website build copies these same canonical
+files into its generated output.
 
 ## Hosted service
 

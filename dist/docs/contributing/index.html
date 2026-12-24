@@ -103,8 +103,8 @@ go test -count=1 ./test/browser
 <p>The repository broadly uses table-driven Go tests and <code>t.Parallel()</code> where independent. Follow the surrounding package
 style rather than introducing a new framework.</p>
 <h2 id="web-and-wds-workflow">Web and WDS workflow</h2>
-<p>The web build uses the checked-in runtime snapshot in <code>third_party/wds</code> by default. Do not edit <code>third_party/wds</code> or
-<code>web/wds</code> directly.</p>
+<p><code>web/wds</code> is the canonical Web Design System source for the application and website. Its contents are checked by
+<code>wds.manifest</code>.</p>
 <p>Normal web change:</p>
 <pre><code class="language-sh">make web
 make verify-release
@@ -112,19 +112,19 @@ make run
 </code></pre>
 <p>After any change under <code>web/</code>, rerun <code>make web</code> and <code>make verify-release</code>. The pin target rewrites hashes in
 <code>web/index.html</code>; stale pins make the browser fail closed.</p>
-<p>For intentional canonical WDS updates:</p>
-<pre><code class="language-sh">make wds-update WDS_CANONICAL=/explicit/path/to/wds
+<p>For intentional WDS updates, edit the canonical files under <code>web/wds</code>, then refresh and verify their manifest:</p>
+<pre><code class="language-sh">make wds-update
+make web
+make verify-release
 </code></pre>
 <p>Review all resulting changes:</p>
 <ul>
-<li><code>third_party/wds/</code>;</li>
 <li><code>web/wds/</code>;</li>
 <li><code>wds.manifest</code>;</li>
-<li><code>wds.version</code>;</li>
 <li><code>web/index.html</code>;</li>
 <li>browser manifest/pin tests.</li>
 </ul>
-<p>Never edit vendored WDS files as part of feature work.</p>
+<p>Do not edit generated website assets under <code>website/dist/wds/</code> directly.</p>
 <h2 id="browser-debugging">Browser debugging</h2>
 <p>Browser tests use the real static server and pinned asset bundle. They capture CSP violations, network requests,
 console output, uncaught exceptions and worker behavior.</p>
@@ -184,13 +184,8 @@ make website-check
 The documentation manifest in <code>cmd/foreversafe-website-docs/main.go</code> controls the published guides and their
 categories; draft hosted designs are labelled. The maintainer release runbook and phase archives are not published.
 Links to other unpublished source files appear as text with an explicit notice. The build copies WDS from
-<code>third_party/wds</code> and renders the curated guides as static HTML. <code>website/dist/</code> is generated and should not be hand-edited.
-Each build also creates <code>website/dist.zip</code> and prints its path for Cloudflare Pages direct upload. The ZIP contains the
-site files at its root. Set <code>WEBSITE_OUT</code> to a new or empty directory when testing without replacing the default output;
-its archive is written alongside it as <code>&lt;WEBSITE_OUT&gt;.zip</code>. Creating the ZIP requires the <code>zip</code> command.
-Documentation screenshots belong in <code>website/</code> and use repository-relative Markdown image paths such as
-<code>../website/app-screenshot.png</code>. Add each image to the copy list in <code>website/scripts/build.sh</code>; the renderer rewrites
-the path for the site, and <code>make website-check</code> checks the resulting asset. Use fictional data and meaningful alt text.</p>
+<code>web/wds</code> and renders the curated guides as static HTML. <code>website/dist/</code> is generated and should not be hand-edited.
+Set <code>WEBSITE_OUT</code> to a new or empty directory when testing without replacing the default output.</p>
 <p>For a local preview:</p>
 <pre><code class="language-sh">make website
 python3 -m http.server 18083 --directory website/dist
@@ -201,9 +196,9 @@ CDP helper for a smoke if Node and a browser are available.</p>
 <ol>
 <li>Update maintained source HTML under <code>website/</code>;</li>
 <li>reuse WDS components and tokens; do not add raw colors or competing component styles;</li>
-<li>keep WDS assets sourced from <code>third_party/wds</code>;</li>
+<li>keep WDS assets sourced from <code>web/wds</code>;</li>
 <li>run <code>make website-check</code> to check generated links and heading fragments;</li>
-<li>run <code>go test -count=1 ./cmd/foreversafe-website-docs ./test ./test/browser -run 'Test(RewriteLinks|Website)'</code>;</li>
+<li>run <code>go test -count=1 ./cmd/foreversafe-website-docs ./test -run 'Test(RewriteLinks|Website)'</code>;</li>
 <li>inspect desktop and mobile widths and keyboard navigation;</li>
 <li>verify UAT, unaudited, unavailable-platform and draft-hosted labels remain accurate;</li>
 <li>confirm no vault controls, passphrases, API credentials or analytics IDs were introduced.</li>

@@ -1,12 +1,11 @@
 GO ?= go
 WEB ?= web
-WDS_SRC ?= ../wds
 ADDR ?= 127.0.0.1:8082
 LDFLAGS := -s -w
 WAILS_VERSION ?= v2.17.2
 WAILS ?= $(shell go env GOPATH)/bin/wails
 
-.PHONY: build web wasm wds pin verify-release hosted-verification desktop windows-desktop desktop-assets desktop-dev test recovery-exercise lint run clean
+.PHONY: build web wasm wds wds-update pin verify-release hosted-verification desktop windows-desktop desktop-assets desktop-dev test recovery-exercise lint run clean website website-check
 
 # build compiles the command-line tools into bin/.
 build:
@@ -16,7 +15,7 @@ build:
 # web assembles everything the server needs in $(WEB)/.
 ifeq ($(OS),Windows_NT)
 web:
-	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop.ps1 -WebOnly -WdsSource "$(WDS_SRC)"
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop.ps1 -WebOnly
 else
 web: wasm wds pin
 endif
@@ -27,40 +26,14 @@ wasm:
 	GOOS=js GOARCH=wasm $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o $(WEB)/foreversafe.wasm ./cmd/foreversafe-wasm
 	cp "$$($(GO) env GOROOT)/lib/wasm/wasm_exec.js" $(WEB)/wasm_exec.js
 
-# wds vendors the pinned WDS input into $(WEB)/wds/ and verifies wds.manifest.
-# WDS_SRC defaults to the checked-in third_party/wds snapshot, so clean checkouts need no sibling repository.
+# wds verifies the canonical WDS files in web/wds against wds.manifest.
 wds:
-	test -f $(WDS_SRC)/wds.css
-	test -f $(WDS_SRC)/wds.js
-	test -f $(WDS_SRC)/theme-init.js
-	rm -rf $(WEB)/wds
-	mkdir -p $(WEB)/wds
-	cp $(WDS_SRC)/wds.css $(WDS_SRC)/wds.js $(WDS_SRC)/theme-init.js $(WEB)/wds/
-	cp -R $(WDS_SRC)/tokens $(WDS_SRC)/base $(WDS_SRC)/icons $(WDS_SRC)/components $(WEB)/wds/
-	find $(WEB)/wds -name .DS_Store -delete
-	$(GO) test ./test/browser -run TestVendoredWDSManifest
+	$(GO) test ./test/browser -run TestWDSManifest
 
-# wds-update replaces the checked-in snapshot from an explicit canonical checkout.
-# Never edit third_party/wds or web/wds directly; update WDS_CANONICAL and run this target.
+# wds-update records intentional changes to the canonical WDS files in web/wds.
 wds-update:
-	test -d $(WDS_CANONICAL)
-	test -f $(WDS_CANONICAL)/wds.css
-	test -f $(WDS_CANONICAL)/wds.js
-	test -f $(WDS_CANONICAL)/theme-init.js
-	rm -rf third_party/wds
-	mkdir -p third_party/wds
-	cp $(WDS_CANONICAL)/wds.css $(WDS_CANONICAL)/wds.js $(WDS_CANONICAL)/theme-init.js third_party/wds/
-	cp -R $(WDS_CANONICAL)/tokens $(WDS_CANONICAL)/base $(WDS_CANONICAL)/icons $(WDS_CANONICAL)/components third_party/wds/
-	find third_party/wds -name .DS_Store -delete
-	$(MAKE) wds WDS_SRC=third_party/wds
-	$(GO) test ./test/browser -run TestVendoredWDSManifest -update
-	@revision="$$(cd $(WDS_CANONICAL) && git rev-parse HEAD 2>/dev/null || echo unknown)"; \
-	status_value="unknown"; \
-	if cd $(WDS_CANONICAL) 2>/dev/null && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then \
-		if test -z "$$(git status --porcelain)"; then status_value="clean"; else status_value="dirty"; fi; \
-	fi; \
-	snapshot="$$(sha256sum wds.manifest | awk '{print $$1}')"; \
-	printf 'revision=%s\nsnapshot_sha256=%s\nsource=canonical Web Design System\nsnapshot_status=%s\n' "$$revision" "$$snapshot" "$$status_value" > wds.version
+	$(GO) test ./test/browser -run TestWDSManifest -update
+	$(MAKE) wds
 
 # pin writes the integrity pins of everything in $(WEB)/ into $(WEB)/index.html. Run it (via make web)
 # after any change under $(WEB)/: a stale pin makes the browser refuse the changed file.
@@ -73,7 +46,7 @@ verify-release:
 	$(GO) run ./cmd/foreversafe-pin -check $(WEB)
 	$(GO) test ./internal/pin -run TestCheckFindsEveryKindOfDrift
 	$(GO) test ./internal/pin -run TestCommittedPinsAreCurrent
-	$(GO) test ./test/browser -run 'Test(VendoredWDSManifest|CleanBuildWDSInputIsPinned)$$'
+	$(GO) test ./test/browser -run 'TestWDSManifest$$'
 
 test:
 	$(GO) test -race -count=1 -p 4 ./...
@@ -127,7 +100,7 @@ desktop: web
 
 # windows-desktop uses the PowerShell build script for Windows-compatible asset and Wails commands.
 windows-desktop:
-	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop.ps1 -BuildOnly -WailsVersion "$(WAILS_VERSION)" -WdsSource "$(WDS_SRC)"
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop.ps1 -BuildOnly -WailsVersion "$(WAILS_VERSION)"
 
 desktop-dev: desktop
 	cd desktop && "$(WAILS)" dev -skipbindings

@@ -64,8 +64,8 @@ by this phase.
   TASK-099 and TASK-102 later added a Dockerfile, Compose evaluation stack, local release-candidate scripts and
   artifacts. Published releases and licensing remain unconfirmed; distribution, supported platforms, licensing and
   signing authority still require external decisions before public publication.
-- `make web` uses the checked-in, hash-manifested `third_party/wds` snapshot by default; canonical updates require
-  `WDS_CANONICAL` and `make wds-update`. `make desktop` can install Wails and needs platform prerequisites.
+- `web/wds` is the canonical WDS source for the app and website; `wds.manifest` verifies its contents. `make desktop`
+  can install Wails and needs platform prerequisites.
 - Existing getting-started and security documents are useful, but the README calls hosted features unimplemented while
   Phase 3 records implementations; the desktop README is Wails template text. Configuration and operator setup must
   describe what actually runs, including auth, persistence, TLS, backups and secrets, not design-only options.
@@ -107,9 +107,10 @@ Where inspection reveals that a task spans more than one session, split it befor
 - **Verification:** Record exact commands, outcomes, missing prerequisites and relevant source references in Evidence.
 - **Evidence:** 2026-12-21. `make build` passed and produced local binaries `bin/fs` and `bin/foreversafe-server`.
   `make verify-release` passed: integrity-pin checks and both pinned-bundle tests passed. `make web` passed on this
-  machine because `../wds` is present; it rebuilt `web/foreversafe.wasm`, copied `wasm_exec.js`, vendored WDS assets,
+  machine because an adjacent external WDS checkout was present; it rebuilt `web/foreversafe.wasm`, copied `wasm_exec.js`,
+  vendored WDS assets,
   updated `wds.manifest` and repinned `web/index.html`. The web target is therefore locally reproducible only with an
-  implicit sibling or `WDS_SRC`; TASK-096 later supplied a checked-in clean-build input.
+  implicit external checkout or source override; TASK-096 later supplied a checked-in clean-build input.
   Focused tests passed: `go test -count=1 ./cmd/fs ./internal/webserver ./internal/hosted ./internal/storage`.
   `./bin/fs -h` exposed the CLI commands, and a 2-of-2 vault was created and verified with generated test contacts
   (`./bin/fs keygen`, `./bin/fs init`, `./bin/fs verify`) in `/tmp/foreversafe-task095`; the temporary test vault and
@@ -142,17 +143,16 @@ Where inspection reveals that a task spans more than one session, split it befor
 - **Acceptance criteria:** A clean build uses explicit, verifiable inputs, preserves the WDS no-edit rule and produces a
   working integrity-pinned client without relying on an undocumented local directory.
 - **Verification:** Build in a clean checkout/environment; run `make verify-release` and relevant browser tests.
-- **Evidence:** 2026-12-21. Added the checked-in `third_party/wds/` runtime snapshot and
-  `wds.version` lock metadata (`revision`, `snapshot_sha256`, `source`, `snapshot_status`). `Makefile` now defaults
-  `WDS_SRC=third_party/wds`, verifies required runtime files, venders the snapshot into `web/wds`, and provides
-  `make wds-update WDS_CANONICAL=/explicit/path/to/wds` for canonical updates. Added
-  `TestCleanBuildWDSInputIsPinned` to verify the lock hash and snapshot/vendored tree consistency.
+- **Evidence:** 2026-12-21. Added a checked-in duplicate WDS runtime snapshot and lock metadata
+  (`revision`, `snapshot_sha256`, `source`, `snapshot_status`). `Makefile` used that snapshot as a default build input,
+  verified required runtime files, copied it into `web/wds`, and provided an explicit external-checkout update command.
+  Added a test to verify the lock hash and snapshot/bundle consistency.
   `make web` passed, `make verify-release` passed including WDS manifest and lock tests, and a clean-copy build passed
-  in `/tmp/foreversafe-task096-clean` with no adjacent WDS checkout. `wds.version` records canonical HEAD
-  `01be3b810c5910c65e2a46d08c7fe870ee24c787` and `snapshot_status=dirty` for the source working tree used to create
-  the snapshot; `wds.manifest` provides exact file hashes regardless of git state.
-- **Notes:** Future WDS updates must go through `make wds-update`, review `third_party/wds`, `wds.manifest` and
-  `wds.version`, and never edit `web/wds` or `third_party/wds` directly.
+  in `/tmp/foreversafe-task096-clean` with no adjacent WDS checkout. Lock metadata records the canonical revision and
+  source working-tree state used to create the snapshot; `wds.manifest` provides exact file hashes regardless of git
+  state.
+- **Notes:** The original snapshot workflow is superseded by TASK-129, which makes `web/wds` canonical and removes the
+  duplicate snapshot and sibling-repository dependency.
 
 ### TASK-097: Assemble a runnable hosted service
 - **Status:** complete
@@ -620,7 +620,7 @@ Where inspection reveals that a task spans more than one session, split it befor
   - [x] The macOS/Linux `make web` dependency flow remains unchanged.
   - [x] README and server documentation explain the web commands and proxy-port option.
 - **Verification:** Windows dry runs for `make web` and `make run`; run `make web` with a WDS source and check `make run ADDR=127.0.0.1:8081` with an HTTP request.
-- **Evidence:** On Windows, `make web` succeeded without `../wds` by verifying and reusing the committed vendored bundle; the configured-source path also completed with a temporary WDS fixture. `make run ADDR=127.0.0.1:8081` returned HTTP 200 for `/` over loopback. `go test ./test/browser -run TestVendoredWDSManifest`, PowerShell parsing, Windows and POSIX Make dry runs and `git diff --check` pass.
+- **Evidence:** On Windows, `make web` succeeded without an adjacent WDS checkout by verifying and reusing the committed bundle; the configured-source path also completed with a temporary WDS fixture. `make run ADDR=127.0.0.1:8081` returned HTTP 200 for `/` over loopback. The WDS manifest test, PowerShell parsing, Windows and POSIX Make dry runs and `git diff --check` pass.
 - **Notes:** Reuse `scripts/build-desktop.ps1` in web-only mode. When the canonical WDS source is missing, verify and reuse the committed bundle; the existing desktop fallback remains unchanged.
 
 ### Phase 3 decisions and open questions
@@ -750,6 +750,28 @@ regression test verifies the acknowledgement wording and rejects the previous fa
 - **Notes:** `ssh-keygen` does not generate compatible recovery keys. The link to the key-generation screen explicitly
   warns that leaving a form may discard unsaved entries; viewing the guidance alone retains them.
 
+### TASK-129: Make web/wds the canonical design system
+- **Status:** complete
+- **Depends on:** none
+- **Purpose:** Use one checked-in WDS source for the app and website, removing duplicate and sibling-repository inputs.
+- **Deliverables:** Simplified build/update workflows, manifest checks, release provenance and maintained documentation.
+- **Acceptance criteria:**
+  - [x] App builds and website builds use `web/wds` directly as their sole WDS source.
+  - [x] The duplicate runtime snapshot, source-version lock and implicit sibling WDS paths are removed from active
+    build inputs.
+  - [x] Intentional WDS edits remain hash-checked and application assets remain integrity-pinned.
+  - [x] Maintained developer, server and website documentation describes the canonical source and update workflow.
+- **Verification:** Focused WDS manifest and release tests; `make web`, `make verify-release`, `make website-check`;
+  search active sources for obsolete WDS paths; `git diff --check`.
+- **Evidence:** 2026-12-24. `make wds-update` and `make web` passed; `make verify-release` passed after restoring
+  generated Wasm and index outputs. `go test ./test/browser -run 'Test(WDSManifest|WDSIsCSPSafe)$' -count=1` and
+  `go test ./test -run '^TestReleaseCandidateFiles$' -count=1` passed. `make website-check` built the site and its
+  local-link validation passed using temporary Windows shell wrappers for `zip` and `python3`. The PowerShell build
+  script parsed, updated shell scripts passed `bash -n`, and `git diff --check` passed. The browser-driven WDS
+  component test could not run because this Node environment has no global `WebSocket`; WDS assets themselves were
+  unchanged. Active build and maintained-doc references use the canonical path; old-path mentions remain only in the
+  archived Phase 1 evidence and existing UAT candidate provenance.
+
 ## Carried-over tasks from earlier phases
 
 ### TASK-014: Windows file locking
@@ -768,6 +790,8 @@ regression test verifies the acknowledgement wording and rejects the previous fa
   final documentation; create the product website after the documentation is validated. Rollover is not a release.
 - 2026-12-21: Preserve completed Phase 1 carry-over task blocks in the Phase 3 archive and update their links; TASK-014
   remains live here. The original Phase 3 archive header was updated to reflect rollover.
+- 2026-12-24: Make `web/wds` the canonical source for both app and website. Keep the SHA-256 manifest as a review gate,
+  but remove the duplicate copy and external checkout/update mechanism.
 
 ## Risks and open questions
 
@@ -785,6 +809,6 @@ regression test verifies the acknowledgement wording and rejects the previous fa
 
 ## Progress
 
-- **Current task:** TASK-128 complete.
+- **Current task:** TASK-129 complete.
 - **Next task:** TASK-127 — detail private-compartment activity.
-- **Last updated:** 2026-12-22
+- **Last updated:** 2026-12-24

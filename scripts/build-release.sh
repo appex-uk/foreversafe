@@ -89,9 +89,8 @@ EOF
 
 cat >>"$OUT/provenance/provenance.txt" <<EOF
 wails_expected=v2.17.2
-wds_source=third_party/wds
-wds_revision=$(sed -n 's/^revision=//p' wds.version)
-wds_snapshot_status=$(sed -n 's/^snapshot_status=//p' wds.version)
+wds_source=web/wds
+wds_manifest=wds.manifest
 windows_support=not-supported-until-TASK-014-passes
 linux_desktop_support=not-runtime-tested
 production_signing=not-performed

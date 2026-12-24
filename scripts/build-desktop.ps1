@@ -3,17 +3,12 @@ param(
     [switch]$BuildOnly,
     [switch]$Dev,
     [switch]$WebOnly,
-    [string]$WailsVersion = "v2.17.2",
-    [string]$WdsSource = ""
+    [string]$WailsVersion = "v2.17.2"
 )
 
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $root
-
-if ([string]::IsNullOrWhiteSpace($WdsSource)) {
-    $WdsSource = Join-Path $root "..\wds"
-}
 
 $web = Join-Path $root "web"
 New-Item -ItemType Directory -Force -Path $web | Out-Null
@@ -37,28 +32,9 @@ if (-not (Test-Path $wasmExec)) {
 }
 Copy-Item -LiteralPath $wasmExec -Destination (Join-Path $web "wasm_exec.js") -Force
 
-if (Test-Path $WdsSource) {
-    Write-Host "Vendoring Web Design System from $WdsSource..."
-    $wdsDest = Join-Path $web "wds"
-    Remove-Item -LiteralPath $wdsDest -Recurse -Force -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory -Force -Path $wdsDest | Out-Null
-    foreach ($file in @("wds.css", "wds.js", "theme-init.js")) {
-        Copy-Item -LiteralPath (Join-Path $WdsSource $file) -Destination $wdsDest -Force
-    }
-    foreach ($directory in @("tokens", "base", "icons", "components")) {
-        Copy-Item -LiteralPath (Join-Path $WdsSource $directory) -Destination $wdsDest -Recurse -Force
-    }
-    & $go test ".\test\browser" -run TestVendoredWDSManifest -update
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-}
-else {
-    Write-Host "WDS source not found at $WdsSource; using the existing $web bundle."
-    if ($WebOnly) {
-        Write-Host "Verifying the existing vendored WDS manifest..."
-        & $go test ".\test\browser" -run TestVendoredWDSManifest
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    }
-}
+Write-Host "Verifying canonical Web Design System assets..."
+& $go test ".\test\browser" -run TestWDSManifest
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "Pinning web assets..."
 & $go run ".\cmd\foreversafe-pin" $web

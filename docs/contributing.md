@@ -99,8 +99,8 @@ style rather than introducing a new framework.
 
 ## Web and WDS workflow
 
-The web build uses the checked-in runtime snapshot in `third_party/wds` by default. Do not edit `third_party/wds` or
-`web/wds` directly.
+`web/wds` is the canonical Web Design System source for the application and website. Its contents are checked by
+`wds.manifest`.
 
 Normal web change:
 
@@ -113,22 +113,22 @@ make run
 After any change under `web/`, rerun `make web` and `make verify-release`. The pin target rewrites hashes in
 `web/index.html`; stale pins make the browser fail closed.
 
-For intentional canonical WDS updates:
+For intentional WDS updates, edit the canonical files under `web/wds`, then refresh and verify their manifest:
 
 ```sh
-make wds-update WDS_CANONICAL=/explicit/path/to/wds
+make wds-update
+make web
+make verify-release
 ```
 
 Review all resulting changes:
 
-- `third_party/wds/`;
 - `web/wds/`;
 - `wds.manifest`;
-- `wds.version`;
 - `web/index.html`;
 - browser manifest/pin tests.
 
-Never edit vendored WDS files as part of feature work.
+Do not edit generated website assets under `website/dist/wds/` directly.
 
 ## Browser debugging
 
@@ -216,7 +216,7 @@ Edit website templates under `website/` and guide content under `docs/`, not `we
 The documentation manifest in `cmd/foreversafe-website-docs/main.go` controls the published guides and their
 categories; draft hosted designs are labelled. The maintainer release runbook and phase archives are not published.
 Links to other unpublished source files appear as text with an explicit notice. The build copies WDS from
-`third_party/wds` and renders the curated guides as static HTML. `website/dist/` is generated and should not be hand-edited.
+`web/wds` and renders the curated guides as static HTML. `website/dist/` is generated and should not be hand-edited.
 Set `WEBSITE_OUT` to a new or empty directory when testing without replacing the default output.
 
 For a local preview:
@@ -233,7 +233,7 @@ Before requesting review:
 
 1. Update maintained source HTML under `website/`;
 2. reuse WDS components and tokens; do not add raw colors or competing component styles;
-3. keep WDS assets sourced from `third_party/wds`;
+3. keep WDS assets sourced from `web/wds`;
 4. run `make website-check` to check generated links and heading fragments;
 5. run `go test -count=1 ./cmd/foreversafe-website-docs ./test -run 'Test(RewriteLinks|Website)'`;
 6. inspect desktop and mobile widths and keyboard navigation;

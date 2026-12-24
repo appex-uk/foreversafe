@@ -20,7 +20,7 @@ func TestReleaseCandidateFiles(t *testing.T) {
 		"sha256",
 		"source_commit",
 		"go version",
-		"wds.version",
+		"wds_manifest=wds.manifest",
 		"foreversafe-hosted",
 		"ForeverSafe.app",
 	} {
