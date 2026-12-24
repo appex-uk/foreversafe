@@ -812,6 +812,17 @@ regression test verifies the acknowledgement wording and rejects the previous fa
   provenance is attested in a separate permission-scoped job for public repositories; private repositories still
   receive a draft UAT candidate but may not have free artifact attestations available.
 
+### TASK-131: Fix ShellCheck warning in ZAP workflow
+- **Status:** complete
+- **Depends on:** none
+- **Purpose:** Keep the ZAP workflow's generated database password available to Compose without triggering ShellCheck SC2155.
+- **Deliverables:** Corrected shell assignment/export in `.github/workflows/zap-baseline.yaml`.
+- **Acceptance criteria:**
+  - [x] The password is assigned separately from export and remains available to `docker compose`.
+  - [x] Workflow lint and shell syntax checks pass.
+- **Verification:** `actionlint -color .github/workflows/zap-baseline.yaml`; Bash syntax check of the start-app script; `git diff --check`.
+- **Evidence:** 2026-12-24: `actionlint -color .github/workflows/zap-baseline.yaml`, Git Bash syntax check, exported-password behavior check and `git diff --check` passed. ShellCheck is not installed locally; the reported SC2155 pattern is eliminated by separating assignment and export.
+
 ## Carried-over tasks from earlier phases
 
 ### TASK-014: Windows file locking
@@ -834,6 +845,8 @@ regression test verifies the acknowledgement wording and rejects the previous fa
   but remove the duplicate copy and external checkout/update mechanism.
 - 2026-12-24: Add free CI/security workflows and SemVer draft UAT releases. Pin Go 1.27.5 and upgrade pgx to 5.9.2
   after vulnerability scanning found reachable advisories; keep provenance separate from source-executing build steps.
+- 2026-12-24: Keep the generated ZAP database password exported for Compose, with assignment separated from export
+  to satisfy ShellCheck SC2155.
 
 ## Risks and open questions
 
@@ -851,6 +864,6 @@ regression test verifies the acknowledgement wording and rejects the previous fa
 
 ## Progress
 
-- **Current task:** TASK-130 complete.
+- **Current task:** TASK-131 complete.
 - **Next task:** TASK-127 — detail private-compartment activity.
 - **Last updated:** 2026-12-24

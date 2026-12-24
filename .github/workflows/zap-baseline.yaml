@@ -29,7 +29,8 @@ jobs:
 
       - name: Start app
         run: |
-          export FOREVERSAFE_POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          FOREVERSAFE_POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          export FOREVERSAFE_POSTGRES_PASSWORD
           echo "FOREVERSAFE_POSTGRES_PASSWORD=$FOREVERSAFE_POSTGRES_PASSWORD" >> "$GITHUB_ENV"
           docker compose up -d --wait
 
