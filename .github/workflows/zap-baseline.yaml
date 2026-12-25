@@ -28,11 +28,17 @@ jobs:
           persist-credentials: false
 
       - name: Start app
+        id: start
         run: |
           FOREVERSAFE_POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$FOREVERSAFE_POSTGRES_PASSWORD"
           export FOREVERSAFE_POSTGRES_PASSWORD
           echo "FOREVERSAFE_POSTGRES_PASSWORD=$FOREVERSAFE_POSTGRES_PASSWORD" >> "$GITHUB_ENV"
           docker compose up -d --wait
+
+      - name: Show startup logs
+        if: failure() && steps.start.outcome == 'failure'
+        run: docker compose logs --no-color hosted postgres web
 
       - name: ZAP Baseline Scan
         uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
