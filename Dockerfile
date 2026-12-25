@@ -10,7 +10,10 @@ RUN make web \
 FROM alpine:3.25 AS hosted
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S foreversafe \
-    && adduser -S -G foreversafe -h /var/lib/foreversafe foreversafe
+    && adduser -S -G foreversafe -h /var/lib/foreversafe foreversafe \
+    && mkdir -p /var/lib/foreversafe/auth \
+    && chown foreversafe:foreversafe /var/lib/foreversafe/auth \
+    && chmod 700 /var/lib/foreversafe/auth
 COPY --from=build /src/bin/foreversafe-hosted /usr/local/bin/foreversafe-hosted
 USER foreversafe
 WORKDIR /var/lib/foreversafe
