@@ -7,8 +7,11 @@
 10096	IGNORE	Timestamp Disclosure - Unix
 10027	IGNORE	Information Disclosure - Suspicious Comments
 10016	IGNORE	X-XSS-Protection is retired in modern browsers
+10049	IGNORE	Public static content is intentionally revalidated
+10094	IGNORE	Subresource integrity hashes are expected Base64
+90005	IGNORE	Fetch metadata is browser-generated, unlike ZAP requests
 
-# --- Warn but don't block (in-progress fixes) ---
+# --- Warn on findings that require review ---
 10038	WARN	Content Security Policy Header Not Set
 10035	WARN	Strict-Transport-Security Header Not Set
 10063	WARN	Permissions Policy Header Not Set
